@@ -282,20 +282,20 @@ async function handlePostback(event, adminUserId) {
   if (clearFeeSessionError) {
     throw new Error(`Could not clear previous fee review session (${clearFeeSessionError.code || 'database error'})`);
   }
-  const { error: clearRejectionSessionError } = await supabase
-    .from('driver_review_sessions')
-    .delete()
-    .eq('admin_line_user_id', adminUserId);
-  if (clearRejectionSessionError) {
-    throw new Error(`Could not clear previous rejection session (${clearRejectionSessionError.code || 'database error'})`);
-  }
-
   if (action === 'payment_approve' || action === 'payment_reject') {
     const submissionId = Number(params.get('submissionId'));
     if (!Number.isSafeInteger(submissionId) || submissionId <= 0) {
       return reply(event.replyToken, 'รหัสรายการชำระเงินไม่ถูกต้อง');
     }
     return handlePaymentDecision(event, adminUserId, submissionId, action === 'payment_approve');
+  }
+
+  const { error: clearRejectionSessionError } = await supabase
+    .from('driver_review_sessions')
+    .delete()
+    .eq('admin_line_user_id', adminUserId);
+  if (clearRejectionSessionError) {
+    throw new Error(`Could not clear previous rejection session (${clearRejectionSessionError.code || 'database error'})`);
   }
 
   const driverId = Number(params.get('driverId'));
