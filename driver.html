@@ -58,6 +58,21 @@
     <!-- ส่วนหลักเมื่อได้รับอนุมัติ -->
     <div id="dashboard" class="hidden space-y-4">
 
+      <section class="rounded-2xl bg-green-800 p-4 text-center text-white shadow">
+        <p class="text-sm font-bold">สรุปยอดคนขับวันนี้</p>
+        <div class="mt-3 grid grid-cols-2 gap-3">
+          <div class="rounded-xl bg-white/10 p-3">
+            <p class="text-xs text-green-100">ค่าธรรมเนียมค้าง</p>
+            <p id="summaryFee" class="mt-1 text-lg font-bold">0.00 บาท</p>
+          </div>
+          <div class="rounded-xl bg-white/10 p-3">
+            <p class="text-xs text-green-100">ยอดรับรวมวันนี้</p>
+            <p id="summaryNetToday" class="mt-1 text-lg font-bold">0.00 บาท</p>
+            <p class="text-[10px] text-green-100">(สุทธิหลังหัก fee 12%)</p>
+          </div>
+        </div>
+      </section>
+
       <section id="paymentsCard" class="rounded-2xl bg-white p-4 shadow space-y-3">
         <h2 class="font-bold text-green-900">ค่าธรรมเนียมและเงินประกัน</h2>
         <p id="paymentRecipient" class="text-[11px] text-gray-500"></p>
@@ -65,15 +80,15 @@
 
         <div class="rounded-xl border p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-sm font-bold">เงินประกันคนขับ</p>
+            <p class="text-sm font-bold">ค่าประกัน/ค่าเปิดระบบ</p>
             <p id="depositStatus" class="text-xs font-bold"></p>
           </div>
-          <p id="depositHint" class="text-xs text-gray-500">เงินประกัน 100 บาท ถอนคืนได้เมื่อไม่มียอดค่าธรรมเนียมค้าง</p>
+          <p id="depositHint" class="text-xs text-gray-500">ชำระครั้งเดียว 100 บาทผ่าน PromptPay เดียวกับค่าธรรมเนียม ถอนคืนได้เมื่อไม่มียอดค้าง</p>
           <div id="depositPayForm" class="hidden space-y-2">
-            <img id="depositQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระเงินประกัน 100 บาท">
-            <p class="text-center text-xs font-bold">สแกนเพื่อชำระ 100.00 บาท แล้วแนบสลิป</p>
+            <img id="depositQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระค่าประกันหรือค่าเปิดระบบ 100 บาท">
+            <p class="text-center text-xs font-bold">สแกน PromptPay เพื่อชำระ 100.00 บาท แล้วแนบสลิป</p>
             <input id="depositSlip" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-xs">
-            <button id="depositSubmit" type="button" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ชำระค่าประกัน 100 บาท</button>
+            <button id="depositSubmit" type="button" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ชำระค่าประกัน/เปิดระบบ 100 บาท</button>
           </div>
           <button id="refundDeposit" type="button" class="hidden w-full rounded-lg border border-amber-400 bg-amber-50 py-2 text-xs font-bold text-amber-800">ขอถอนคืนเงินประกัน 100 บาท</button>
         </div>
@@ -83,7 +98,8 @@
             <p class="text-sm font-bold">ค่าธรรมเนียม RunDrop</p>
             <p id="feeStatus" class="text-xs font-bold"></p>
           </div>
-          <p class="text-xs text-gray-500">ค่าธรรมเนียม 10% คำนวณจากงานที่ส่งสำเร็จ สรุปเวลา 20:00 น. ชำระภายในเที่ยงคืนเพื่อรับงานต่อ</p>
+          <p class="text-xs text-gray-500">ค่าธรรมเนียม 12% จากงานที่ส่งสำเร็จ สรุปเวลา 20:00 น. ครบกำหนดเที่ยงคืน หากยอดค้างไม่เกิน 100 บาทยังรับงานได้</p>
+          <p id="feeWarning" class="hidden rounded-lg p-2 text-xs"></p>
           <div id="feeSettlements" class="space-y-1"></div>
           <p id="feeTotal" class="text-center text-lg font-bold text-green-800"></p>
           <div id="feePayForm" class="hidden space-y-2">
@@ -129,7 +145,7 @@
           <p class="text-xs font-bold text-green-900 mb-2">ประวัติงานในช่วงที่เลือก</p>
           <div id="barHistory" class="max-h-64 overflow-y-auto space-y-2"></div>
         </div>
-        <p class="text-[10px] text-gray-400 text-center">ย้อนหลัง 3 เดือน · ยอดเป็นค่าบริการของงาน ยังไม่หักค่าแพลตฟอร์ม</p>
+        <p class="text-[10px] text-gray-400 text-center">ย้อนหลัง 3 เดือน · ยอดรับสุทธิหลังหักค่าธรรมเนียม 12%</p>
       </div>
 
       <!-- งานที่รับได้ -->
@@ -394,6 +410,7 @@
 
     function renderPaymentState(state) {
       paymentState = state;
+      renderDashboardSummary();
       const depositLabels = {
         UNPAID: 'ยังไม่ชำระ',
         PENDING: 'รอแอดมินตรวจสอบ',
@@ -410,17 +427,31 @@
       $('depositStatus').textContent = depositLabels[state.depositStatus] || 'ตรวจสอบสถานะ';
       $('depositHint').textContent = state.depositStatus === 'REFUND_REQUESTED'
         ? 'ปิดรับงานแล้ว กำลังรอแอดมินตรวจสอบการคืนเงิน'
-        : 'เงินประกัน 100 บาท ถอนคืนได้เมื่อไม่มียอดค่าธรรมเนียมค้าง';
+        : 'ชำระครั้งเดียว 100 บาทผ่าน PromptPay เดียวกับค่าธรรมเนียม ถอนคืนได้เมื่อไม่มียอดค้าง';
       const canPayDeposit = state.depositStatus === 'UNPAID' && !state.pendingDeposit && state.promptpayReady;
       $('depositPayForm').classList.toggle('hidden', !canPayDeposit);
       setQrImage('depositQr', state.depositQr);
       $('refundDeposit').classList.toggle('hidden', !state.canRefundDeposit);
 
+      const overdueFeeSatang = state.eligibility.overdueFeeSatang || 0;
       $('feeStatus').textContent = state.pendingFee
         ? 'รอแอดมินตรวจสอบ'
+        : overdueFeeSatang > 10000
+          ? 'ค้างเกิน 100 บาท · กรุณาชำระ'
         : state.openFeeSatang > 0
-          ? state.settlements.some(item => Date.parse(item.due_at) <= Date.now()) ? 'เกินกำหนดชำระ' : 'มียอดรอชำระ'
+          ? 'มียอดรอชำระ'
           : 'ไม่มียอดค้าง';
+      const feeWarning = state.settlementBatchError || (state.eligibility.code === 'FEE_STATUS_ERROR'
+        ? state.eligibility.message
+        : overdueFeeSatang > 10000
+          ? `ค่าธรรมเนียมค้าง ${formatSatang(overdueFeeSatang)} บาท เกิน 100 บาท กรุณาชำระเพื่อรับงานต่อ`
+          : overdueFeeSatang > 0
+            ? `ค่าธรรมเนียมค้าง ${formatSatang(overdueFeeSatang)} บาท ยังรับงานได้ (ไม่เกิน 100 บาท)`
+            : '');
+      $('feeWarning').textContent = feeWarning;
+      $('feeWarning').className = feeWarning
+        ? `rounded-lg p-2 text-xs ${overdueFeeSatang > 10000 || state.settlementBatchError ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-800'}`
+        : 'hidden rounded-lg p-2 text-xs';
       $('feeSettlements').innerHTML = state.settlements.length
         ? state.settlements.map(item => `<p class="text-[11px] text-gray-500">${esc(item.settlement_date)} · ${formatSatang(item.amount_satang)} บาท</p>`).join('')
         : '';
@@ -873,6 +904,26 @@
       if (gran === 'week') return weekStart(k);
       return k.slice(0, 7);
     }
+    function historyTimestamp(order) {
+      return new Date(order.delivered_at || order.accepted_at).getTime();
+    }
+    function netEarningsSatang(order) {
+      const price = Number(order.price);
+      if (!Number.isFinite(price)) return 0;
+      const grossSatang = Math.round(Math.max(0, price) * 100);
+      const feeSatang = Math.round(Math.max(0, price) * 12);
+      return grossSatang - feeSatang;
+    }
+    function renderDashboardSummary() {
+      const openFeeSatang = Number(paymentState?.openFeeSatang) || 0;
+      const overdueFeeSatang = Number(paymentState?.eligibility?.overdueFeeSatang) || 0;
+      $('summaryFee').textContent = `${formatSatang(Math.max(openFeeSatang, overdueFeeSatang))} บาท`;
+      const today = dayKey(Date.now());
+      const todayNetSatang = history
+        .filter(order => dayKey(historyTimestamp(order)) === today)
+        .reduce((sum, order) => sum + netEarningsSatang(order), 0);
+      $('summaryNetToday').textContent = `${formatSatang(todayNetSatang)} บาท`;
+    }
     function bucketKeys() {
       const today = dayKey(Date.now());
       if (gran === 'day') return Array.from({ length: 30 }, (_, i) => shiftDay(today, i - 29));
@@ -885,10 +936,10 @@
       const keys = bucketKeys();
       const agg = {};
       for (const o of history) {
-        const k = keyOf(new Date(o.accepted_at).getTime());
-        agg[k] ??= { count: 0, sum: 0 };
+        const k = keyOf(historyTimestamp(o));
+        agg[k] ??= { count: 0, sumSatang: 0 };
         agg[k].count++;
-        agg[k].sum += Number(o.price) || 0;
+        agg[k].sumSatang += netEarningsSatang(o);
       }
       const max = Math.max(1, ...keys.map(k => agg[k]?.count || 0));
       $('bars').innerHTML = keys.map(k => {
@@ -900,28 +951,29 @@
 
       const sel = selectedKey && keys.includes(selectedKey) ? selectedKey : keys[keys.length - 1];
       selectedKey = sel;
-      const a = agg[sel] || { count: 0, sum: 0 };
-      $('barDetail').textContent = `${sel}: ${a.count} งาน · ${a.sum.toLocaleString()} ฿`;
-      const selectedHistory = history.filter(o => keyOf(new Date(o.accepted_at).getTime()) === sel);
+      const a = agg[sel] || { count: 0, sumSatang: 0 };
+      $('barDetail').textContent = `${sel}: ${a.count} งาน · รับสุทธิ ${formatSatang(a.sumSatang)} ฿`;
+      const selectedHistory = history.filter(o => keyOf(historyTimestamp(o)) === sel);
       $('barHistory').innerHTML = selectedHistory.length
         ? selectedHistory.map(o => {
-          const date = new Date(o.accepted_at).toLocaleString('th-TH', {
+          const date = new Date(historyTimestamp(o)).toLocaleString('th-TH', {
             timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
           });
           const distance = Number(o.distance_km);
-          const price = Number(o.price);
+          const netSatang = netEarningsSatang(o);
           return `<div class="rounded-lg border border-gray-100 bg-gray-50 p-2">
             <p class="text-[10px] text-gray-400">${esc(date)}</p>
             <p class="text-xs"><span class="font-bold">จาก:</span> ${esc(o.pickup_place || '-')}</p>
             <p class="text-xs"><span class="font-bold">ไป:</span> ${esc(o.destination || '-')}</p>
-            <p class="mt-1 text-[11px] font-bold text-green-800">${Number.isFinite(distance) ? `${distance.toLocaleString('th-TH', { maximumFractionDigits: 1 })} กม.` : '- กม.'} · ${Number.isFinite(price) ? `${price.toLocaleString('th-TH')} ฿` : '- ฿'}</p>
+            <p class="mt-1 text-[11px] font-bold text-green-800">${Number.isFinite(distance) ? `${distance.toLocaleString('th-TH', { maximumFractionDigits: 1 })} กม.` : '- กม.'} · รับสุทธิ ${formatSatang(netSatang)} ฿</p>
           </div>`;
         }).join('')
         : '<p class="rounded-lg bg-gray-50 p-3 text-center text-xs text-gray-400">ไม่มีประวัติงานในช่วงนี้</p>';
 
       const total = keys.reduce((s, k) => s + (agg[k]?.count || 0), 0);
-      const totalSum = keys.reduce((s, k) => s + (agg[k]?.sum || 0), 0);
-      $('totals').textContent = `ช่วงที่แสดง รวม ${total} งาน · ${totalSum.toLocaleString()} ฿`;
+      const totalSumSatang = keys.reduce((s, k) => s + (agg[k]?.sumSatang || 0), 0);
+      $('totals').textContent = `ช่วงที่แสดง รวม ${total} งาน · รับสุทธิ ${formatSatang(totalSumSatang)} ฿`;
+      renderDashboardSummary();
       document.querySelectorAll('.gbtn').forEach(b => {
         b.classList.toggle('bg-green-600', b.dataset.g === gran);
         b.classList.toggle('text-white', b.dataset.g === gran);
