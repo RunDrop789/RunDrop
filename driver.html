@@ -58,6 +58,45 @@
     <!-- ส่วนหลักเมื่อได้รับอนุมัติ -->
     <div id="dashboard" class="hidden space-y-4">
 
+      <section id="paymentsCard" class="rounded-2xl bg-white p-4 shadow space-y-3">
+        <h2 class="font-bold text-green-900">ค่าธรรมเนียมและเงินประกัน</h2>
+        <p id="paymentRecipient" class="text-[11px] text-gray-500"></p>
+        <p id="paymentConfigWarning" class="hidden rounded-lg bg-amber-50 p-2 text-xs text-amber-800"></p>
+
+        <div class="rounded-xl border p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-sm font-bold">เงินประกันคนขับ</p>
+            <p id="depositStatus" class="text-xs font-bold"></p>
+          </div>
+          <p id="depositHint" class="text-xs text-gray-500">เงินประกัน 100 บาท ถอนคืนได้เมื่อไม่มียอดค่าธรรมเนียมค้าง</p>
+          <div id="depositPayForm" class="hidden space-y-2">
+            <img id="depositQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระเงินประกัน 100 บาท">
+            <p class="text-center text-xs font-bold">สแกนเพื่อชำระ 100.00 บาท แล้วแนบสลิป</p>
+            <input id="depositSlip" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-xs">
+            <button id="depositSubmit" type="button" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ชำระค่าประกัน 100 บาท</button>
+          </div>
+          <button id="refundDeposit" type="button" class="hidden w-full rounded-lg border border-amber-400 bg-amber-50 py-2 text-xs font-bold text-amber-800">ขอถอนคืนเงินประกัน 100 บาท</button>
+        </div>
+
+        <div class="rounded-xl border p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-sm font-bold">ค่าธรรมเนียม RunDrop</p>
+            <p id="feeStatus" class="text-xs font-bold"></p>
+          </div>
+          <p class="text-xs text-gray-500">ค่าธรรมเนียม 10% คำนวณจากงานที่ส่งสำเร็จ สรุปเวลา 20:00 น. ชำระภายในเที่ยงคืนเพื่อรับงานต่อ</p>
+          <div id="feeSettlements" class="space-y-1"></div>
+          <p id="feeTotal" class="text-center text-lg font-bold text-green-800"></p>
+          <div id="feePayForm" class="hidden space-y-2">
+            <img id="feeQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระค่าธรรมเนียม">
+            <p class="text-center text-xs font-bold">สแกนเพื่อชำระยอดด้านบน แล้วแนบสลิป</p>
+            <input id="feeSlip" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-xs">
+            <button id="feeSubmit" type="button" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ชำระค่าธรรมเนียมเพื่อรับงานต่อ</button>
+          </div>
+          <p id="paymentPendingHint" class="hidden rounded-lg bg-blue-50 p-2 text-xs text-blue-800"></p>
+        </div>
+        <div id="paymentHistory" class="space-y-1"></div>
+      </section>
+
       <!-- งานที่กำลังทำ (สูงสุด 2 งาน) -->
       <div id="activeList" class="space-y-4"></div>
 
@@ -164,6 +203,7 @@
     let linkedOrderId = initialLiffOrderParams.orderId;
 
     let idToken = null, activeOrders = [], history = [], gran = 'day', selectedKey = null;
+    let paymentState = null, lastPaymentsRefresh = 0;
     let linkedOrderFocused = false;
     let renderedActiveSignature = null, refreshInProgress = false, refreshQueued = false;
     let pendingAction = null, pendingCancelOrderId = null, camStream = null, camCallback = null;
@@ -177,6 +217,9 @@
     const say = t => { $('msg').textContent = t || ''; };
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function formatSatang(satang) {
+      return (Number(satang || 0) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     function withTimeout(promise, ms, message) {
@@ -343,6 +386,111 @@
     }
 
     // ---------- สถานะใบสมัคร / โปรไฟล์ ----------
+    function setQrImage(id, dataUrl) {
+      const image = $(id);
+      image.classList.toggle('hidden', !dataUrl);
+      image.src = dataUrl || '';
+    }
+
+    function renderPaymentState(state) {
+      paymentState = state;
+      const depositLabels = {
+        UNPAID: 'ยังไม่ชำระ',
+        PENDING: 'รอแอดมินตรวจสอบ',
+        PAID: 'ชำระแล้ว',
+        REFUND_REQUESTED: 'รอคืนเงินประกัน'
+      };
+      $('paymentRecipient').textContent = state.promptpayReady
+        ? `PromptPay ${state.promptpayId}${state.recipientName ? ` · ${state.recipientName}` : ''}`
+        : '';
+      $('paymentConfigWarning').textContent = state.promptpayReady
+        ? ''
+        : 'ระบบรับชำระยังตั้งค่าไม่ครบ กรุณาติดต่อแอดมิน';
+      $('paymentConfigWarning').classList.toggle('hidden', state.promptpayReady);
+      $('depositStatus').textContent = depositLabels[state.depositStatus] || 'ตรวจสอบสถานะ';
+      $('depositHint').textContent = state.depositStatus === 'REFUND_REQUESTED'
+        ? 'ปิดรับงานแล้ว กำลังรอแอดมินตรวจสอบการคืนเงิน'
+        : 'เงินประกัน 100 บาท ถอนคืนได้เมื่อไม่มียอดค่าธรรมเนียมค้าง';
+      const canPayDeposit = state.depositStatus === 'UNPAID' && !state.pendingDeposit && state.promptpayReady;
+      $('depositPayForm').classList.toggle('hidden', !canPayDeposit);
+      setQrImage('depositQr', state.depositQr);
+      $('refundDeposit').classList.toggle('hidden', !state.canRefundDeposit);
+
+      $('feeStatus').textContent = state.pendingFee
+        ? 'รอแอดมินตรวจสอบ'
+        : state.openFeeSatang > 0
+          ? state.settlements.some(item => Date.parse(item.due_at) <= Date.now()) ? 'เกินกำหนดชำระ' : 'มียอดรอชำระ'
+          : 'ไม่มียอดค้าง';
+      $('feeSettlements').innerHTML = state.settlements.length
+        ? state.settlements.map(item => `<p class="text-[11px] text-gray-500">${esc(item.settlement_date)} · ${formatSatang(item.amount_satang)} บาท</p>`).join('')
+        : '';
+      $('feeTotal').textContent = state.openFeeSatang > 0
+        ? `ยอดค้าง ${formatSatang(state.openFeeSatang)} บาท`
+        : '';
+      const canPayFee = state.openFeeSatang > 0 && !state.pendingFee && state.promptpayReady;
+      $('feePayForm').classList.toggle('hidden', !canPayFee);
+      setQrImage('feeQr', state.feeQr);
+
+      const pendingText = state.pendingDeposit
+        ? 'ส่งหลักฐานค่าประกันแล้ว รอแอดมินตรวจสอบ'
+        : state.pendingFee
+          ? 'ส่งหลักฐานค่าธรรมเนียมแล้ว รอแอดมินตรวจสอบ'
+          : state.pendingRefund
+            ? 'ส่งคำขอคืนเงินประกันแล้ว รอแอดมินตรวจสอบ'
+            : '';
+      $('paymentPendingHint').textContent = pendingText;
+      $('paymentPendingHint').classList.toggle('hidden', !pendingText);
+      const recent = state.submissions.slice(0, 3).filter(item => item.status !== 'PENDING');
+      $('paymentHistory').innerHTML = recent.map(item => {
+        const label = item.kind === 'DEPOSIT' ? 'ค่าประกัน' : item.kind === 'FEE' ? 'ค่าธรรมเนียม' : 'คืนค่าประกัน';
+        const status = item.status === 'APPROVED' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
+        const reason = item.rejection_reason ? ` · ${esc(item.rejection_reason)}` : '';
+        return `<p class="text-[10px] text-gray-400">${label} ${status} · ${formatSatang(item.amount_satang)} บาท${reason}</p>`;
+      }).join('');
+
+      $('onlineToggle').checked = state.eligibility.canAccept && $('onlineToggle').checked;
+      $('onlineToggle').disabled = !state.eligibility.canAccept;
+    }
+
+    async function loadPayments() {
+      const state = await api('/api/driver?action=payments');
+      renderPaymentState(state);
+      lastPaymentsRefresh = Date.now();
+    }
+
+    async function fileAsBase64(file) {
+      if (!file) throw new Error('กรุณาเลือกรูปสลิป');
+      if (file.size > 3 * 1024 * 1024) throw new Error('ไฟล์ต้องมีขนาดไม่เกิน 3 MB');
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('อ่านไฟล์สลิปไม่สำเร็จ'));
+        reader.readAsDataURL(file);
+      });
+      return { mimeType: file.type, data: String(dataUrl).split(',')[1] };
+    }
+
+    async function submitPayment(kind, inputId, buttonId) {
+      const button = $(buttonId);
+      button.disabled = true;
+      try {
+        const body = { kind };
+        if (inputId) Object.assign(body, await fileAsBase64($(inputId).files[0]));
+        const result = await api('/api/driver?action=payments', {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+        if (inputId) $(inputId).value = '';
+        say(result.message);
+        await loadPayments();
+        await loadAvailable();
+      } catch (error) {
+        say(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     async function loadStatus() {
       const st = await api('/api/driver?action=status');
       if (!st.registered) {
@@ -853,7 +1001,21 @@
     }
 
     // ---------- งานที่รับได้ ----------
+    function renderBlockedAcceptance(reason) {
+      $('orderList').innerHTML = `<div class="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
+        <p class="text-center text-xs font-bold text-gray-500">${esc(reason || 'ชำระค่าธรรมเนียมเพื่อรับงานต่อ')}</p>
+        <div aria-disabled="true" class="relative h-10 rounded-full bg-gray-200 overflow-hidden select-none">
+          <span class="absolute inset-0 flex items-center justify-center text-xs font-bold text-gray-500 pointer-events-none">รับงานไม่ได้ · กรุณาชำระก่อน</span>
+          <div class="absolute left-0 top-0 h-10 w-10 rounded-full bg-gray-400 text-white flex items-center justify-center font-bold">×</div>
+        </div>
+      </div>`;
+    }
+
     async function loadAvailable() {
+      if (paymentState && !paymentState.eligibility.canAccept) {
+        renderBlockedAcceptance(paymentState.eligibility.message);
+        return;
+      }
       if (activeOrders.length >= MAX_ACTIVE) {
         $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
         return;
@@ -862,7 +1024,13 @@
         $('orderList').innerHTML = '<p class="text-xs text-gray-400 text-center py-4">เปิดพร้อมรับงานเพื่อดูงานที่รับได้</p>';
         return;
       }
-      const { orders } = await api('/api/driver?action=available');
+      const available = await api('/api/driver?action=available');
+      if (available.blockedReason) {
+        await loadPayments();
+        renderBlockedAcceptance(available.blockedReason);
+        return;
+      }
+      const { orders } = available;
       notifyNew(orders);
       $('orderList').innerHTML = orders.length
         ? orders.map(o => `
@@ -900,6 +1068,12 @@
         e.target.checked = !v;
         say(err.message);
       }
+    });
+    $('depositSubmit').addEventListener('click', () => submitPayment('DEPOSIT', 'depositSlip', 'depositSubmit'));
+    $('feeSubmit').addEventListener('click', () => submitPayment('FEE', 'feeSlip', 'feeSubmit'));
+    $('refundDeposit').addEventListener('click', async () => {
+      if (!window.confirm('ยืนยันขอคืนเงินประกัน 100 บาท? เมื่อส่งคำขอแล้วจะหยุดรับงานทันที')) return;
+      await submitPayment('DEPOSIT_REFUND', null, 'refundDeposit');
     });
 
     // ---------- GPS คนขับ ----------
@@ -946,10 +1120,15 @@
       if (refreshInProgress) return;
       refreshInProgress = true;
       try {
+        if (Date.now() - lastPaymentsRefresh >= 30000) await loadPayments();
         if (activeOrders.length >= MAX_ACTIVE) {
           await loadJobs();
           if (activeOrders.length >= MAX_ACTIVE) {
-            $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+            if (paymentState && !paymentState.eligibility.canAccept) {
+              renderBlockedAcceptance(paymentState.eligibility.message);
+            } else {
+              $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+            }
             return;
           }
           await loadAvailable();
@@ -960,7 +1139,11 @@
         const failed = results.find(result => result.status === 'rejected');
         if (failed) throw failed.reason;
         if (activeOrders.length >= MAX_ACTIVE) {
-          $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+          if (paymentState && !paymentState.eligibility.canAccept) {
+            renderBlockedAcceptance(paymentState.eligibility.message);
+          } else {
+            $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+          }
         }
       } finally {
         refreshInProgress = false;
@@ -989,6 +1172,7 @@
         const approved = await loadStatus();
         if (!approved) return;
         $('dashboard').classList.remove('hidden');
+        await loadPayments();
         startRealtime();
         refresh().catch(e => say(e.message)).finally(startGps);
         pollTimer = setInterval(() => refresh().catch(err => say(err.message)), 5000);

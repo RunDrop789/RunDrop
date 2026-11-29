@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { supabase } from '../lib/supabase.js';
+import { notifyDriverPaymentReview } from '../lib/driver/payment-notifications.js';
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const REQUIRED_DOC_TYPES = ['id_card', 'driver_license', 'criminal_record', 'selfie'];
@@ -131,14 +132,65 @@ async function handleRejectionStart(event, adminUserId, driverId) {
 
 async function handlePostback(event, adminUserId) {
   const params = new URLSearchParams(event.postback?.data || '');
+  const action = params.get('action');
+  if (action === 'payment_approve' || action === 'payment_reject') {
+    const submissionId = Number(params.get('submissionId'));
+    if (!Number.isSafeInteger(submissionId) || submissionId <= 0) {
+      return reply(event.replyToken, 'รหัสรายการชำระเงินไม่ถูกต้อง');
+    }
+    return handlePaymentDecision(event, adminUserId, submissionId, action === 'payment_approve');
+  }
+
   const driverId = Number(params.get('driverId'));
   if (!Number.isSafeInteger(driverId) || driverId <= 0) {
     return reply(event.replyToken, 'รหัสใบสมัครไม่ถูกต้อง');
   }
 
-  const action = params.get('action');
   if (action === 'approve') return handleApproval(event, adminUserId, driverId);
   if (action === 'reject') return handleRejectionStart(event, adminUserId, driverId);
+}
+
+async function handlePaymentDecision(event, adminUserId, submissionId, approved) {
+  const { data, error } = await supabase.rpc('review_driver_payment_submission', {
+    p_submission_id: submissionId,
+    p_approve: approved,
+    p_reason: approved ? null : 'สลิปไม่ถูกต้องหรือยอดโอนไม่ตรง',
+    p_admin_line_user_id: adminUserId
+  });
+  if (error) throw new Error(`Could not review payment submission (${error.code || 'database error'})`);
+
+  const result = data?.[0];
+  if (!result || result.result === 'NOT_FOUND') return reply(event.replyToken, 'ไม่พบรายการชำระเงินนี้');
+  if (result.result === 'ALREADY_REVIEWED') return reply(event.replyToken, 'รายการนี้ได้รับการตรวจสอบไปแล้ว');
+  if (result.result === 'FEE_REQUIRED') return reply(event.replyToken, 'ยังมียอดค่าธรรมเนียมค้าง จึงยังอนุมัติคืนเงินประกันไม่ได้');
+  if (result.result !== 'REVIEWED') return reply(event.replyToken, 'ไม่สามารถตรวจสอบรายการนี้ได้');
+
+  const { data: submission, error: submissionError } = await supabase
+    .from('driver_payment_submissions')
+    .select('id, driver_id, kind, amount_satang, status, rejection_reason')
+    .eq('id', submissionId)
+    .maybeSingle();
+  if (submissionError) throw new Error(`Could not load reviewed payment (${submissionError.code || 'database error'})`);
+
+  const { data: driver, error: driverError } = await supabase
+    .from('drivers')
+    .select('line_user_id')
+    .eq('id', result.driver_id)
+    .maybeSingle();
+  if (driverError) throw new Error(`Could not load payment driver (${driverError.code || 'database error'})`);
+
+  try {
+    await notifyDriverPaymentReview(submission, driver?.line_user_id);
+  } catch (notificationError) {
+    console.error('driver payment decision notification failed:', notificationError.message);
+  }
+
+  const label = {
+    DEPOSIT: 'ค่าประกัน',
+    FEE: 'ค่าธรรมเนียม',
+    DEPOSIT_REFUND: 'คำขอคืนค่าประกัน'
+  }[result.kind] || 'รายการ';
+  return reply(event.replyToken, `${approved ? 'อนุมัติ' : 'ปฏิเสธ'}${label}เรียบร้อยแล้ว`);
 }
 
 async function handleRejectionReason(event, adminUserId) {

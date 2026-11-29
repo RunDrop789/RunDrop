@@ -11,6 +11,11 @@ import statusUpdateHandler from '../lib/driver/status-update.js';
 import messagesHandler from '../lib/driver/messages.js';
 import photoHandler from '../lib/driver/photo.js';
 import cancelHandler from '../lib/driver/cancel.js';
+import paymentsHandler from '../lib/driver/payments.js';
+
+export const config = {
+  api: { bodyParser: { sizeLimit: '5mb' } }
+};
 
 const ACTIONS = {
   me: meHandler,
@@ -25,7 +30,8 @@ const ACTIONS = {
   'status-update': statusUpdateHandler,
   messages: messagesHandler,
   photo: photoHandler,
-  cancel: cancelHandler
+  cancel: cancelHandler,
+  payments: paymentsHandler
 };
 
 export default async function handler(req, res) {

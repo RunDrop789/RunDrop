@@ -4,5 +4,11 @@
       "source": "/",
       "destination": "/customer_orders.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/settlement-cron",
+      "schedule": "0 13 * * *"
+    }
   ]
 }
