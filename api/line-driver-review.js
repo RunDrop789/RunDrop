@@ -2,11 +2,17 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { supabase } from '../lib/supabase.js';
 import { notifyDriverPaymentReview } from '../lib/driver/payment-notifications.js';
 import { getPaymentOrderIds } from '../lib/driver/line-message-budget.js';
+import { getDriverEligibility, setDriverOffline } from '../lib/driver/eligibility.js';
+import { totalOutstandingFeeSatang } from '../lib/driver/fee-policy.js';
+import { getDriverFeeLedger } from '../lib/driver/fee-ledger.js';
+import { parseFeePaymentAmountSatang } from '../lib/driver/fee-payment-amount.js';
+import { tierFor } from '../lib/tiers.js';
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const REQUIRED_DOC_TYPES = ['id_card', 'driver_license', 'criminal_record', 'selfie'];
 const MAX_REASON_LENGTH = 250;
 const REJECTION_SESSION_MS = 15 * 60 * 1000;
+const FEE_REVIEW_SESSION_MS = 15 * 60 * 1000;
 
 export const config = {
   api: { bodyParser: false }
@@ -35,11 +41,14 @@ function hasValidSignature(rawBody, signature, channelSecret) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-async function reply(replyToken, text) {
+async function reply(replyToken, content) {
   if (!replyToken) return;
   const accessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
   if (!accessToken) throw new Error('LINE_CHANNEL_ACCESS_TOKEN is not configured');
 
+  const message = typeof content === 'string'
+    ? { type: 'text', text: content }
+    : content;
   const response = await fetch(LINE_REPLY_URL, {
     method: 'POST',
     headers: {
@@ -48,7 +57,7 @@ async function reply(replyToken, text) {
     },
     body: JSON.stringify({
       replyToken,
-      messages: [{ type: 'text', text }]
+      messages: [message]
     })
   });
   if (!response.ok) throw new Error(`LINE reply failed (${response.status})`);
@@ -66,6 +75,138 @@ async function updateLineFollower(event) {
       updated_at: new Date().toISOString()
     }, { onConflict: 'line_user_id' });
   if (error) throw new Error(`Could not update LINE follower state (${error.code || 'database error'})`);
+}
+
+function driverAcceptanceConfirmation(order) {
+  const trackingCode = String(order.tracking_code || `#${order.id}`);
+  return {
+    type: 'flex',
+    altText: `ยืนยันรับงาน ${trackingCode}`,
+    contents: {
+      type: 'bubble',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'md',
+        contents: [
+          { type: 'text', text: 'ยืนยันรับงานนี้หรือไม่?', weight: 'bold', size: 'lg', color: '#166534' },
+          { type: 'text', text: `งาน ${trackingCode}`, size: 'sm' },
+          { type: 'text', text: `ค่าจ้าง ${Number(order.price).toLocaleString('th-TH')} บาท`, weight: 'bold', size: 'md', color: '#16a34a' }
+        ]
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [{
+          type: 'button',
+          style: 'primary',
+          color: '#16a34a',
+          action: {
+            type: 'postback',
+            label: 'ยืนยันรับงาน',
+            data: `action=driver_accept_confirm&orderId=${encodeURIComponent(order.id)}`,
+            displayText: `ยืนยันรับงาน ${trackingCode}`
+          }
+        }]
+      }
+    }
+  };
+}
+
+async function loadLineAcceptanceContext(lineUserId, orderId) {
+  if (!lineUserId) return { error: 'ไม่พบ LINE account ของผู้ขับ' };
+  const { data: driver, error: driverError } = await supabase
+    .from('drivers')
+    .select('id, name, status, is_online, deposit_status, vehicle_type')
+    .eq('line_user_id', lineUserId)
+    .maybeSingle();
+  if (driverError) throw new Error(`Could not load LINE driver (${driverError.code || 'database error'})`);
+  if (!driver || driver.status !== 'APPROVED') return { error: 'ไม่พบบัญชีคนขับที่อนุมัติสำหรับ LINE นี้' };
+
+  const { data: order, error: orderError } = await supabase
+    .from('orders')
+    .select('id, tracking_code, price, vehicle_type, status, driver_id')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (orderError) throw new Error(`Could not load LINE job (${orderError.code || 'database error'})`);
+  if (['ACCEPTED', 'PICKED_UP'].includes(order?.status) && String(order.driver_id) === String(driver.id)) {
+    return { driver, order, alreadyAccepted: true };
+  }
+  if (!order || order.status !== 'NEW' || order.driver_id != null) {
+    return { error: 'งานนี้ถูกรับไปแล้วหรือไม่พร้อมรับ' };
+  }
+  if (tierFor(order.vehicle_type, driver.vehicle_type) === 0) {
+    return { error: 'ประเภทรถของคุณไม่สามารถรับงานนี้ได้' };
+  }
+  if (!driver.is_online) return { error: 'กรุณาเปิดพร้อมรับงานในหน้าคนขับก่อน' };
+
+  const eligibility = await getDriverEligibility(driver);
+  if (eligibility.error) throw new Error('Could not check LINE driver eligibility');
+  if (!eligibility.canAccept) {
+    await setDriverOffline(driver.id);
+    return { error: eligibility.message };
+  }
+
+  return { driver, order };
+}
+
+async function handleDriverAcceptPostback(event) {
+  const params = new URLSearchParams(event.postback?.data || '');
+  const action = params.get('action');
+  if (action !== 'driver_accept' && action !== 'driver_accept_confirm') return false;
+
+  const orderId = Number(params.get('orderId'));
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) {
+    await reply(event.replyToken, 'รหัสงานไม่ถูกต้อง');
+    return true;
+  }
+
+  const context = await loadLineAcceptanceContext(event.source?.userId, orderId);
+  if (context.error) {
+    await reply(event.replyToken, context.error);
+    return true;
+  }
+  if (context.alreadyAccepted) {
+    await reply(event.replyToken, `คุณรับงาน ${context.order.tracking_code} แล้ว`);
+    return true;
+  }
+  if (action === 'driver_accept') {
+    await reply(event.replyToken, driverAcceptanceConfirmation(context.order));
+    return true;
+  }
+
+  const { data: acceptedOrder, error } = await supabase.rpc('accept_driver_order', {
+    p_driver_id: context.driver.id,
+    p_order_id: orderId
+  });
+  if (error) {
+    if (error.message.includes('fee payment required') || error.message.includes('deposit payment required')) {
+      await setDriverOffline(context.driver.id);
+      const eligibility = await getDriverEligibility(context.driver);
+      await reply(event.replyToken, eligibility.message || 'กรุณาชำระยอดค้างก่อนรับงาน');
+      return true;
+    }
+    if (error.message.includes('job is no longer available')) {
+      await reply(event.replyToken, 'งานนี้ถูกรับไปแล้ว');
+      return true;
+    }
+    if (error.message.includes('maximum active jobs reached')) {
+      await reply(event.replyToken, 'รับได้สูงสุด 2 งานพร้อมกัน กรุณาทำงานที่รับไว้ให้เสร็จก่อน');
+      return true;
+    }
+    if (error.message.includes('driver is offline')) {
+      await reply(event.replyToken, 'กรุณาเปิดพร้อมรับงานในหน้าคนขับก่อน');
+      return true;
+    }
+    throw new Error(`Could not accept LINE job (${error.code || 'database error'})`);
+  }
+  if (!acceptedOrder) {
+    await reply(event.replyToken, 'งานนี้ถูกรับไปแล้ว');
+    return true;
+  }
+
+  await reply(event.replyToken, `รับงาน ${acceptedOrder.tracking_code} เรียบร้อยแล้ว`);
+  return true;
 }
 
 async function getPendingDriver(driverId) {
@@ -134,6 +275,21 @@ async function handleRejectionStart(event, adminUserId, driverId) {
 async function handlePostback(event, adminUserId) {
   const params = new URLSearchParams(event.postback?.data || '');
   const action = params.get('action');
+  const { error: clearFeeSessionError } = await supabase
+    .from('driver_payment_review_sessions')
+    .delete()
+    .eq('admin_line_user_id', adminUserId);
+  if (clearFeeSessionError) {
+    throw new Error(`Could not clear previous fee review session (${clearFeeSessionError.code || 'database error'})`);
+  }
+  const { error: clearRejectionSessionError } = await supabase
+    .from('driver_review_sessions')
+    .delete()
+    .eq('admin_line_user_id', adminUserId);
+  if (clearRejectionSessionError) {
+    throw new Error(`Could not clear previous rejection session (${clearRejectionSessionError.code || 'database error'})`);
+  }
+
   if (action === 'payment_approve' || action === 'payment_reject') {
     const submissionId = Number(params.get('submissionId'));
     if (!Number.isSafeInteger(submissionId) || submissionId <= 0) {
@@ -154,34 +310,85 @@ async function handlePostback(event, adminUserId) {
 async function handlePaymentDecision(event, adminUserId, submissionId, approved) {
   const { data: pendingSubmission, error: pendingSubmissionError } = await supabase
     .from('driver_payment_submissions')
-    .select('id, driver_id, kind')
+    .select('id, driver_id, kind, amount_satang, status')
     .eq('id', submissionId)
     .maybeSingle();
   if (pendingSubmissionError) {
     throw new Error(`Could not load payment before review (${pendingSubmissionError.code || 'database error'})`);
   }
-  const feeOrderIds = pendingSubmission?.kind === 'FEE'
-    ? await getPaymentOrderIds(submissionId, pendingSubmission.driver_id)
+  if (!pendingSubmission) return reply(event.replyToken, 'ไม่พบรายการชำระเงินนี้');
+  if (pendingSubmission.status !== 'PENDING') return reply(event.replyToken, 'รายการนี้ได้รับการตรวจสอบไปแล้ว');
+  if (approved && pendingSubmission.kind === 'FEE') {
+    return startFeePaymentReview(event, adminUserId, pendingSubmission);
+  }
+
+  return reviewPaymentSubmission(event, adminUserId, pendingSubmission, approved, null);
+}
+
+function formatFeeAmount(satang) {
+  return (Number(satang) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 });
+}
+
+async function startFeePaymentReview(event, adminUserId, submission) {
+  const { error } = await supabase
+    .from('driver_payment_review_sessions')
+    .upsert({
+      admin_line_user_id: adminUserId,
+      submission_id: submission.id,
+      expires_at: new Date(Date.now() + FEE_REVIEW_SESSION_MS).toISOString()
+    }, { onConflict: 'admin_line_user_id' });
+  if (error) throw new Error(`Could not start fee payment review (${error.code || 'database error'})`);
+
+  return reply(
+    event.replyToken,
+    `พิมพ์จำนวนเงินบาทที่รับเงินจริง เพื่อหักจากยอดค่าธรรมเนียม (สูงสุด ${formatFeeAmount(submission.amount_satang)} บาท) ภายใน 15 นาที หรือพิมพ์ ยกเลิก`
+  );
+}
+
+async function reviewPaymentSubmission(event, adminUserId, paymentSubmission, approved, deductAmountSatang) {
+  const feeOrderIds = paymentSubmission.kind === 'FEE'
+    ? await getPaymentOrderIds(paymentSubmission.driver_id)
     : [];
 
   const { data, error } = await supabase.rpc('review_driver_payment_submission', {
-    p_submission_id: submissionId,
+    p_submission_id: paymentSubmission.id,
     p_approve: approved,
     p_reason: approved ? null : 'สลิปไม่ถูกต้องหรือยอดโอนไม่ตรง',
-    p_admin_line_user_id: adminUserId
+    p_admin_line_user_id: adminUserId,
+    p_deduct_amount_satang: deductAmountSatang
   });
   if (error) throw new Error(`Could not review payment submission (${error.code || 'database error'})`);
 
   const result = data?.[0];
-  if (!result || result.result === 'NOT_FOUND') return reply(event.replyToken, 'ไม่พบรายการชำระเงินนี้');
-  if (result.result === 'ALREADY_REVIEWED') return reply(event.replyToken, 'รายการนี้ได้รับการตรวจสอบไปแล้ว');
-  if (result.result === 'FEE_REQUIRED') return reply(event.replyToken, 'ยังมียอดค่าธรรมเนียมค้าง จึงยังอนุมัติคืนเงินประกันไม่ได้');
-  if (result.result !== 'REVIEWED') return reply(event.replyToken, 'ไม่สามารถตรวจสอบรายการนี้ได้');
+  if (!result || result.result === 'NOT_FOUND') {
+    await reply(event.replyToken, 'ไม่พบรายการชำระเงินนี้');
+    return 'NOT_FOUND';
+  }
+  if (result.result === 'ALREADY_REVIEWED') {
+    await reply(event.replyToken, 'รายการนี้ได้รับการตรวจสอบไปแล้ว');
+    return result.result;
+  }
+  if (result.result === 'FEE_REQUIRED') {
+    await reply(event.replyToken, 'ยังมียอดค่าธรรมเนียมค้าง จึงยังอนุมัติคืนเงินประกันไม่ได้');
+    return result.result;
+  }
+  if (result.result === 'INVALID_FEE_AMOUNT') {
+    await reply(event.replyToken, 'จำนวนเงินที่ระบุไม่ถูกต้อง กรุณากรอกยอดที่มากกว่า 0 และไม่เกินยอดแจ้งไว้');
+    return result.result;
+  }
+  if (result.result === 'FEE_AMOUNT_EXCEEDS_BALANCE') {
+    await reply(event.replyToken, 'ยอดค่าธรรมเนียมคงเหลือเปลี่ยนไปแล้ว กรุณาตรวจสอบยอดใหม่แล้วลองอีกครั้ง');
+    return result.result;
+  }
+  if (result.result !== 'REVIEWED') {
+    await reply(event.replyToken, 'ไม่สามารถตรวจสอบรายการนี้ได้');
+    return result.result;
+  }
 
-  const { data: submission, error: submissionError } = await supabase
+  const { data: reviewedSubmission, error: submissionError } = await supabase
     .from('driver_payment_submissions')
-    .select('id, driver_id, kind, amount_satang, status, rejection_reason')
-    .eq('id', submissionId)
+    .select('id, driver_id, kind, amount_satang, applied_amount_satang, status, rejection_reason')
+    .eq('id', paymentSubmission.id)
     .maybeSingle();
   if (submissionError) throw new Error(`Could not load reviewed payment (${submissionError.code || 'database error'})`);
 
@@ -194,7 +401,7 @@ async function handlePaymentDecision(event, adminUserId, submissionId, approved)
 
   try {
     await notifyDriverPaymentReview(
-      submission,
+      reviewedSubmission,
       driver?.line_user_id,
       result.driver_id,
       feeOrderIds
@@ -208,7 +415,87 @@ async function handlePaymentDecision(event, adminUserId, submissionId, approved)
     FEE: 'ค่าธรรมเนียม',
     DEPOSIT_REFUND: 'คำขอคืนค่าประกัน'
   }[result.kind] || 'รายการ';
-  return reply(event.replyToken, `${approved ? 'อนุมัติ' : 'ปฏิเสธ'}${label}เรียบร้อยแล้ว`);
+  const amount = result.kind === 'FEE' && approved
+    ? ` จำนวน ${formatFeeAmount(result.applied_amount_satang)} บาท`
+    : '';
+  await reply(event.replyToken, `${approved ? 'อนุมัติ' : 'ปฏิเสธ'}${label}${amount}เรียบร้อยแล้ว`);
+  return 'REVIEWED';
+}
+
+async function handleFeePaymentAmount(event, adminUserId) {
+  const { data: session, error: sessionError } = await supabase
+    .from('driver_payment_review_sessions')
+    .select('submission_id, expires_at')
+    .eq('admin_line_user_id', adminUserId)
+    .maybeSingle();
+  if (sessionError) throw new Error(`Could not load fee review session (${sessionError.code || 'database error'})`);
+  if (!session) return false;
+
+  const text = String(event.message?.text || '').trim();
+  if (/^(ยกเลิก|cancel)$/i.test(text)) {
+    const { error } = await supabase
+      .from('driver_payment_review_sessions')
+      .delete()
+      .eq('admin_line_user_id', adminUserId);
+    if (error) throw new Error(`Could not cancel fee review (${error.code || 'database error'})`);
+    await reply(event.replyToken, 'ยกเลิกการอนุมัติค่าธรรมเนียมแล้ว');
+    return true;
+  }
+  if (Date.parse(session.expires_at) <= Date.now()) {
+    const { error } = await supabase
+      .from('driver_payment_review_sessions')
+      .delete()
+      .eq('admin_line_user_id', adminUserId);
+    if (error) throw new Error(`Could not clear expired fee review (${error.code || 'database error'})`);
+    await reply(event.replyToken, 'หมดเวลาระบุยอดแล้ว กรุณากดอนุมัติรายการค่าธรรมเนียมอีกครั้ง');
+    return true;
+  }
+
+  const deductAmountSatang = parseFeePaymentAmountSatang(text);
+  if (!deductAmountSatang) {
+    await reply(event.replyToken, 'กรุณาพิมพ์จำนวนเงินบาทเป็นตัวเลข เช่น 125 หรือ 125.50 (หรือพิมพ์ ยกเลิก)');
+    return true;
+  }
+
+  const { data: submission, error: submissionError } = await supabase
+    .from('driver_payment_submissions')
+    .select('id, driver_id, kind, amount_satang, status')
+    .eq('id', session.submission_id)
+    .maybeSingle();
+  if (submissionError) throw new Error(`Could not load fee submission (${submissionError.code || 'database error'})`);
+  if (!submission || submission.kind !== 'FEE' || submission.status !== 'PENDING') {
+    const { error } = await supabase
+      .from('driver_payment_review_sessions')
+      .delete()
+      .eq('admin_line_user_id', adminUserId);
+    if (error) throw new Error(`Could not clear completed fee review (${error.code || 'database error'})`);
+    await reply(event.replyToken, 'รายการนี้ได้รับการตรวจสอบไปแล้ว');
+    return true;
+  }
+
+  const ledger = await getDriverFeeLedger(submission.driver_id);
+  const balanceSatang = totalOutstandingFeeSatang(ledger);
+  const maxAmountSatang = Math.min(balanceSatang, submission.amount_satang);
+  if (deductAmountSatang > maxAmountSatang) {
+    await reply(event.replyToken, `ยอดที่ระบุเกินยอดคงเหลือ กรุณากรอกไม่เกิน ${formatFeeAmount(maxAmountSatang)} บาท`);
+    return true;
+  }
+
+  const result = await reviewPaymentSubmission(
+    event,
+    adminUserId,
+    submission,
+    true,
+    deductAmountSatang
+  );
+  if (result === 'REVIEWED' || result === 'ALREADY_REVIEWED' || result === 'NOT_FOUND') {
+    const { error } = await supabase
+      .from('driver_payment_review_sessions')
+      .delete()
+      .eq('admin_line_user_id', adminUserId);
+    if (error) throw new Error(`Could not clear fee review session (${error.code || 'database error'})`);
+  }
+  return true;
 }
 
 async function handleRejectionReason(event, adminUserId) {
@@ -295,11 +582,13 @@ export default async function handler(req, res) {
         await updateLineFollower(event);
         continue;
       }
+      if (event.type === 'postback' && await handleDriverAcceptPostback(event)) continue;
       if (!adminUserId || event.source?.userId !== adminUserId) continue;
       if (event.type === 'postback') {
         await handlePostback(event, adminUserId);
       } else if (event.type === 'message' && event.message?.type === 'text') {
-        await handleRejectionReason(event, adminUserId);
+        const handledFeeAmount = await handleFeePaymentAmount(event, adminUserId);
+        if (!handledFeeAmount) await handleRejectionReason(event, adminUserId);
       }
     }
     return res.status(200).json({ ok: true });

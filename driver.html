@@ -58,20 +58,12 @@
     <!-- ส่วนหลักเมื่อได้รับอนุมัติ -->
     <div id="dashboard" class="hidden space-y-4">
 
-      <section class="rounded-2xl bg-green-800 p-4 text-center text-white shadow">
-        <p class="text-sm font-bold">สรุปยอดคนขับวันนี้</p>
-        <div class="mt-3 grid grid-cols-2 gap-3">
-          <div class="rounded-xl bg-white/10 p-3">
-            <p class="text-xs text-green-100">ค่าธรรมเนียมค้าง</p>
-            <p id="summaryFee" class="mt-1 text-lg font-bold">0.00 บาท</p>
-          </div>
-          <div class="rounded-xl bg-white/10 p-3">
-            <p class="text-xs text-green-100">ยอดรับรวมวันนี้</p>
-            <p id="summaryNetToday" class="mt-1 text-lg font-bold">0.00 บาท</p>
-            <p class="text-[10px] text-green-100">(สุทธิหลังหัก fee 12%)</p>
-          </div>
-        </div>
+      <section class="rounded-2xl bg-green-800 p-4 shadow">
+        <h2 class="mb-2 text-lg font-bold text-white">กดรับงาน</h2>
+        <div id="orderList" class="space-y-3"></div>
       </section>
+
+      <div id="activeList" class="space-y-4"></div>
 
       <section id="paymentsCard" class="rounded-2xl bg-white p-4 shadow space-y-3">
         <h2 class="font-bold text-green-900">ค่าธรรมเนียมและเงินประกัน</h2>
@@ -98,9 +90,9 @@
             <p class="text-sm font-bold">ค่าธรรมเนียม RunDrop</p>
             <p id="feeStatus" class="text-xs font-bold"></p>
           </div>
-          <p class="text-xs text-gray-500">ค่าธรรมเนียม 12% จากงานที่ส่งสำเร็จ สรุปเวลา 20:00 น. ครบกำหนดเที่ยงคืน</p>
+          <p class="text-xs text-gray-500">ค่าธรรมเนียม 12% คำนวณทันทีจากทุกงานที่ส่งสำเร็จ ยอดค้างจะลดเมื่อแอดมินอนุมัติยอดที่ชำระ</p>
           <p id="feeWarning" class="hidden rounded-lg p-2 text-xs"></p>
-          <div id="feeSettlements" class="space-y-1"></div>
+          <div id="feeSettlements" class="max-h-32 overflow-y-auto space-y-1"></div>
           <p id="feeTotal" class="text-center text-lg font-bold text-green-800"></p>
           <div id="feePayForm" class="hidden space-y-2">
             <img id="feeQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระค่าธรรมเนียม">
@@ -117,8 +109,20 @@
         <div id="paymentHistory" class="space-y-1"></div>
       </section>
 
-      <!-- งานที่กำลังทำ (สูงสุด 2 งาน) -->
-      <div id="activeList" class="space-y-4"></div>
+      <section class="rounded-2xl bg-green-800 p-4 text-center text-white shadow">
+        <p class="text-sm font-bold">สรุปยอดคนขับวันนี้</p>
+        <div class="mt-3 grid grid-cols-2 gap-3">
+          <div class="rounded-xl bg-white/10 p-3">
+            <p class="text-xs text-green-100">ค่าธรรมเนียมค้าง</p>
+            <p id="summaryFee" class="mt-1 text-lg font-bold">0.00 บาท</p>
+          </div>
+          <div class="rounded-xl bg-white/10 p-3">
+            <p class="text-xs text-green-100">ยอดรับรวมวันนี้</p>
+            <p id="summaryNetToday" class="mt-1 text-lg font-bold">0.00 บาท</p>
+            <p class="text-[10px] text-green-100">(สุทธิหลังหัก fee 12%)</p>
+          </div>
+        </div>
+      </section>
 
       <!-- Camera capture modal -->
       <div id="cameraBox" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/60 p-4"
@@ -152,11 +156,6 @@
         <p class="text-[10px] text-gray-400 text-center">ย้อนหลัง 3 เดือน · ยอดรับสุทธิหลังหักค่าธรรมเนียม 12%</p>
       </div>
 
-      <!-- งานที่รับได้ -->
-      <div>
-        <h2 class="font-bold text-green-900 mb-2">งานที่รับได้</h2>
-        <div id="orderList" class="space-y-3"></div>
-      </div>
     </div>
   </div>
 
@@ -454,12 +453,13 @@
       $('feeWarning').className = feeWarning
         ? `rounded-lg p-2 text-xs ${overdueFeeSatang > 10000 || state.settlementBatchError ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-800'}`
         : 'hidden rounded-lg p-2 text-xs';
-      $('feeSettlements').innerHTML = state.settlements.length
-        ? state.settlements.map(item => `<p class="text-[11px] text-gray-500">${esc(item.settlement_date)} · ${formatSatang(item.amount_satang)} บาท</p>`).join('')
+      const unpaidOrders = state.feeLedger
+        .map(item => ({ ...item, remainingSatang: Math.max(0, Number(item.fee_satang) - Number(item.paid_fee_satang || 0)) }))
+        .filter(item => item.remainingSatang > 0);
+      $('feeSettlements').innerHTML = unpaidOrders.length
+        ? unpaidOrders.map(item => `<p class="text-[11px] text-gray-500">งาน #${esc(item.order_id)} · ${esc(item.settlement_date)} · ค้าง ${formatSatang(item.remainingSatang)} บาท</p>`).join('')
         : '';
-      $('feeTotal').textContent = state.openFeeSatang > 0
-        ? `ยอดค้าง ${formatSatang(state.openFeeSatang)} บาท`
-        : '';
+      $('feeTotal').textContent = `ยอดค้าง ${formatSatang(state.openFeeSatang)} บาท`;
       const canPayFee = state.openFeeSatang > 0 && !state.pendingFee && state.promptpayReady;
       $('feePayForm').classList.toggle('hidden', !canPayFee);
       setQrImage('feeQr', state.feeQr);
@@ -492,7 +492,10 @@
         const label = item.kind === 'DEPOSIT' ? 'ค่าประกัน' : item.kind === 'FEE' ? 'ค่าธรรมเนียม' : 'คืนค่าประกัน';
         const status = item.status === 'APPROVED' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
         const reason = item.rejection_reason ? ` · ${esc(item.rejection_reason)}` : '';
-        return `<p class="text-[10px] text-gray-400">${label} ${status} · ${formatSatang(item.amount_satang)} บาท${reason}</p>`;
+        const amount = item.kind === 'FEE' && item.status === 'APPROVED' && item.applied_amount_satang != null
+          ? item.applied_amount_satang
+          : item.amount_satang;
+        return `<p class="text-[10px] text-gray-400">${label} ${status} · ${formatSatang(amount)} บาท${reason}</p>`;
       }).join('');
 
       $('onlineToggle').checked = state.eligibility.canAccept && $('onlineToggle').checked;
@@ -866,8 +869,10 @@
     $('confirmYes').addEventListener('click', async () => {
       $('confirmNo').click();
       try {
-        await api('/api/driver?action=status-update', { method: 'POST', body: JSON.stringify(pendingAction) });
+        const completedAction = pendingAction;
+        await api('/api/driver?action=status-update', { method: 'POST', body: JSON.stringify(completedAction) });
         say('อัปเดตสถานะแล้ว');
+        if (completedAction?.next === 'DELIVERED') await loadPayments();
         await refresh();
       } catch (e) { say(e.message); }
     });
@@ -935,8 +940,7 @@
     }
     function renderDashboardSummary() {
       const openFeeSatang = Number(paymentState?.openFeeSatang) || 0;
-      const overdueFeeSatang = Number(paymentState?.eligibility?.overdueFeeSatang) || 0;
-      $('summaryFee').textContent = `${formatSatang(Math.max(openFeeSatang, overdueFeeSatang))} บาท`;
+      $('summaryFee').textContent = `${formatSatang(openFeeSatang)} บาท`;
       const today = dayKey(Date.now());
       const todayNetSatang = history
         .filter(order => dayKey(historyTimestamp(order)) === today)
@@ -1088,11 +1092,11 @@
         return;
       }
       if (activeOrders.length >= MAX_ACTIVE) {
-        $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+        $('orderList').innerHTML = `<p class="text-xs text-green-100 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
         return;
       }
       if (!$('onlineToggle').checked) {
-        $('orderList').innerHTML = '<p class="text-xs text-gray-400 text-center py-4">เปิดพร้อมรับงานเพื่อดูงานที่รับได้</p>';
+        $('orderList').innerHTML = '<p class="text-xs text-green-100 text-center py-4">เปิดพร้อมรับงานเพื่อดูงานที่รับได้</p>';
         return;
       }
       const available = await api('/api/driver?action=available');
@@ -1119,7 +1123,7 @@
               <div class="swipe-thumb absolute left-0 top-0 h-10 w-10 rounded-full bg-green-600 text-white flex items-center justify-center font-bold cursor-grab touch-none">➜</div>
             </div>
           </div>`).join('')
-        : '<p class="text-xs text-gray-400 text-center py-4">ยังไม่มีงานใหม่</p>';
+        : '<p class="text-xs text-green-100 text-center py-4">ยังไม่มีงานใหม่</p>';
       orders.forEach(o => {
         resolveLocationLabel(o, 'pickup', o.pickup_place, o.pickup_lat, o.pickup_lng);
         resolveLocationLabel(o, 'dropoff', o.destination, o.dropoff_lat, o.dropoff_lng);
@@ -1221,7 +1225,7 @@
             if (paymentState && !paymentState.eligibility.canAccept) {
               renderBlockedAcceptance(paymentState.eligibility.message);
             } else {
-              $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+              $('orderList').innerHTML = `<p class="text-xs text-green-100 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
             }
             return;
           }
@@ -1236,7 +1240,7 @@
           if (paymentState && !paymentState.eligibility.canAccept) {
             renderBlockedAcceptance(paymentState.eligibility.message);
           } else {
-            $('orderList').innerHTML = `<p class="text-xs text-gray-400 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
+            $('orderList').innerHTML = `<p class="text-xs text-green-100 text-center py-2">รับได้สูงสุด ${MAX_ACTIVE} งานพร้อมกัน ทำให้เสร็จก่อนรับงานใหม่</p>`;
           }
         }
       } finally {
