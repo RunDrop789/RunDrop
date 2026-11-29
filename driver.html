@@ -109,6 +109,10 @@
             <button id="feeSubmit" type="button" class="w-full rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white shadow-md transition hover:bg-green-800 hover:shadow-lg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-4 focus:ring-green-200">ชำระค่าธรรมเนียมเพื่อรับงานต่อ</button>
           </div>
           <p id="paymentPendingHint" class="hidden rounded-lg bg-blue-50 p-2 text-xs text-blue-800"></p>
+          <div id="paymentNotificationRetryBox" class="hidden rounded-xl bg-amber-50 p-3 space-y-2">
+            <p class="text-xs text-amber-900">รายการเดิมบันทึกแล้ว แต่ส่งแจ้งเตือน LINE ไม่สำเร็จ ไม่ต้องชำระซ้ำ</p>
+            <button id="retryPaymentNotification" type="button" class="w-full rounded-xl bg-amber-600 px-4 py-3 text-sm font-bold text-white shadow-md transition hover:bg-amber-700 hover:shadow-lg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-4 focus:ring-amber-200">ส่งแจ้งเตือนรายการเดิมให้แอดมินอีกครั้ง</button>
+          </div>
         </div>
         <div id="paymentHistory" class="space-y-1"></div>
       </section>
@@ -469,6 +473,20 @@
             : '';
       $('paymentPendingHint').textContent = pendingText;
       $('paymentPendingHint').classList.toggle('hidden', !pendingText);
+      const retrySubmission = state.submissions.find(item => item.status === 'PENDING' && !item.admin_notified_at);
+      const retryButton = $('retryPaymentNotification');
+      $('paymentNotificationRetryBox').classList.toggle('hidden', !retrySubmission);
+      if (retrySubmission) {
+        retryButton.dataset.submissionId = retrySubmission.id;
+        const attemptedAt = Date.parse(retrySubmission.admin_notification_attempted_at || '');
+        const retryInSeconds = Number.isFinite(attemptedAt)
+          ? Math.ceil((attemptedAt + 60000 - Date.now()) / 1000)
+          : 0;
+        retryButton.disabled = retryInSeconds > 0;
+        retryButton.textContent = retryInSeconds > 0
+          ? `ลองแจ้งแอดมินอีกครั้งใน ${retryInSeconds} วินาที`
+          : 'ส่งแจ้งเตือนรายการเดิมให้แอดมินอีกครั้ง';
+      }
       const recent = state.submissions.slice(0, 3).filter(item => item.status !== 'PENDING');
       $('paymentHistory').innerHTML = recent.map(item => {
         const label = item.kind === 'DEPOSIT' ? 'ค่าประกัน' : item.kind === 'FEE' ? 'ค่าธรรมเนียม' : 'คืนค่าประกัน';
@@ -1124,6 +1142,29 @@
     });
     $('depositSubmit').addEventListener('click', () => submitPayment('DEPOSIT', 'depositSlip', 'depositSubmit'));
     $('feeSubmit').addEventListener('click', () => submitPayment('FEE', 'feeSlip', 'feeSubmit'));
+    $('retryPaymentNotification').addEventListener('click', async () => {
+      const button = $('retryPaymentNotification');
+      const submissionId = Number(button.dataset.submissionId);
+      if (!Number.isSafeInteger(submissionId) || submissionId <= 0) return;
+
+      button.disabled = true;
+      button.textContent = 'กำลังแจ้งแอดมิน...';
+      try {
+        const result = await api('/api/driver?action=payments', {
+          method: 'POST',
+          body: JSON.stringify({ kind: 'RETRY_NOTIFICATION', submissionId })
+        });
+        say(result.message);
+      } catch (error) {
+        say(error.message);
+      } finally {
+        try {
+          await loadPayments();
+        } catch (error) {
+          console.error('payment state refresh after notification retry failed:', error);
+        }
+      }
+    });
     $('refundDeposit').addEventListener('click', async () => {
       if (!window.confirm('ยืนยันขอคืนเงินประกัน 100 บาท? เมื่อส่งคำขอแล้วจะหยุดรับงานทันที')) return;
       await submitPayment('DEPOSIT_REFUND', null, 'refundDeposit');
