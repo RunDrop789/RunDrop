@@ -86,6 +86,10 @@
         <div id="barLabels" class="flex text-[9px] text-gray-400"></div>
         <p id="barDetail" class="text-xs text-center font-bold"></p>
         <p id="totals" class="text-[11px] text-gray-500 text-center"></p>
+        <div>
+          <p class="text-xs font-bold text-green-900 mb-2">ประวัติงานในช่วงที่เลือก</p>
+          <div id="barHistory" class="max-h-64 overflow-y-auto space-y-2"></div>
+        </div>
         <p class="text-[10px] text-gray-400 text-center">ย้อนหลัง 3 เดือน · ยอดเป็นค่าบริการของงาน ยังไม่หักค่าแพลตฟอร์ม</p>
       </div>
 
@@ -742,7 +746,7 @@
       $('bars').innerHTML = keys.map(k => {
         const c = agg[k]?.count || 0;
         const h = c ? Math.max(4, Math.round(c / max * 112)) : 2;
-        return `<button data-k="${k}" class="flex-1 rounded-t ${k === selectedKey ? 'bg-green-700' : 'bg-green-400'}" style="height:${h}px"></button>`;
+        return `<button type="button" data-k="${k}" aria-label="ดูประวัติ ${k} ${c} งาน" title="${k}: ${c} งาน" class="flex-1 rounded-t ${k === selectedKey ? 'bg-green-700' : 'bg-green-400'}" style="height:${h}px"></button>`;
       }).join('');
       $('barLabels').innerHTML = `<span>${keys[0]}</span><span class="ml-auto">${keys[keys.length - 1]}</span>`;
 
@@ -750,6 +754,22 @@
       selectedKey = sel;
       const a = agg[sel] || { count: 0, sum: 0 };
       $('barDetail').textContent = `${sel}: ${a.count} งาน · ${a.sum.toLocaleString()} ฿`;
+      const selectedHistory = history.filter(o => keyOf(new Date(o.accepted_at).getTime()) === sel);
+      $('barHistory').innerHTML = selectedHistory.length
+        ? selectedHistory.map(o => {
+          const date = new Date(o.accepted_at).toLocaleString('th-TH', {
+            timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+          });
+          const distance = Number(o.distance_km);
+          const price = Number(o.price);
+          return `<div class="rounded-lg border border-gray-100 bg-gray-50 p-2">
+            <p class="text-[10px] text-gray-400">${esc(date)}</p>
+            <p class="text-xs"><span class="font-bold">จาก:</span> ${esc(o.pickup_place || '-')}</p>
+            <p class="text-xs"><span class="font-bold">ไป:</span> ${esc(o.destination || '-')}</p>
+            <p class="mt-1 text-[11px] font-bold text-green-800">${Number.isFinite(distance) ? `${distance.toLocaleString('th-TH', { maximumFractionDigits: 1 })} กม.` : '- กม.'} · ${Number.isFinite(price) ? `${price.toLocaleString('th-TH')} ฿` : '- ฿'}</p>
+          </div>`;
+        }).join('')
+        : '<p class="rounded-lg bg-gray-50 p-3 text-center text-xs text-gray-400">ไม่มีประวัติงานในช่วงนี้</p>';
 
       const total = keys.reduce((s, k) => s + (agg[k]?.count || 0), 0);
       const totalSum = keys.reduce((s, k) => s + (agg[k]?.sum || 0), 0);
