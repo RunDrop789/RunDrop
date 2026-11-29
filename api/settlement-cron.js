@@ -30,7 +30,11 @@ export default async function handler(req, res) {
       if (driverError) throw new Error(`Could not load driver (${driverError.code || 'database error'})`);
       if (!driver?.line_user_id) throw new Error('Driver LINE user ID is missing');
 
-      await notifyDriverDailySettlement(driver.line_user_id, settlement);
+      const notified = await notifyDriverDailySettlement(driver.line_user_id, settlement);
+      if (!notified) {
+        results.push({ settlementId: settlement.id, notified: false, skipped: 'message budget exhausted' });
+        continue;
+      }
       const { error: markError } = await supabase
         .from('driver_daily_settlements')
         .update({ notified_at: new Date().toISOString() })

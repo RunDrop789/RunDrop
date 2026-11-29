@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { supabase } from '../lib/supabase.js';
 import { notifyDriverPaymentReview } from '../lib/driver/payment-notifications.js';
+import { getPaymentOrderIds } from '../lib/driver/line-message-budget.js';
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const REQUIRED_DOC_TYPES = ['id_card', 'driver_license', 'criminal_record', 'selfie'];
@@ -151,6 +152,18 @@ async function handlePostback(event, adminUserId) {
 }
 
 async function handlePaymentDecision(event, adminUserId, submissionId, approved) {
+  const { data: pendingSubmission, error: pendingSubmissionError } = await supabase
+    .from('driver_payment_submissions')
+    .select('id, driver_id, kind')
+    .eq('id', submissionId)
+    .maybeSingle();
+  if (pendingSubmissionError) {
+    throw new Error(`Could not load payment before review (${pendingSubmissionError.code || 'database error'})`);
+  }
+  const feeOrderIds = pendingSubmission?.kind === 'FEE'
+    ? await getPaymentOrderIds(submissionId, pendingSubmission.driver_id)
+    : [];
+
   const { data, error } = await supabase.rpc('review_driver_payment_submission', {
     p_submission_id: submissionId,
     p_approve: approved,
@@ -180,7 +193,12 @@ async function handlePaymentDecision(event, adminUserId, submissionId, approved)
   if (driverError) throw new Error(`Could not load payment driver (${driverError.code || 'database error'})`);
 
   try {
-    await notifyDriverPaymentReview(submission, driver?.line_user_id);
+    await notifyDriverPaymentReview(
+      submission,
+      driver?.line_user_id,
+      result.driver_id,
+      feeOrderIds
+    );
   } catch (notificationError) {
     console.error('driver payment decision notification failed:', notificationError.message);
   }
