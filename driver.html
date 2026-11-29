@@ -98,7 +98,7 @@
             <p class="text-sm font-bold">ค่าธรรมเนียม RunDrop</p>
             <p id="feeStatus" class="text-xs font-bold"></p>
           </div>
-          <p class="text-xs text-gray-500">ค่าธรรมเนียม 12% จากงานที่ส่งสำเร็จ สรุปเวลา 20:00 น. ครบกำหนดเที่ยงคืน หากยอดค้างไม่เกิน 100 บาทยังรับงานได้</p>
+          <p class="text-xs text-gray-500">ค่าธรรมเนียม 12% จากงานที่ส่งสำเร็จ สรุปเวลา 20:00 น. ครบกำหนดเที่ยงคืน</p>
           <p id="feeWarning" class="hidden rounded-lg p-2 text-xs"></p>
           <div id="feeSettlements" class="space-y-1"></div>
           <p id="feeTotal" class="text-center text-lg font-bold text-green-800"></p>
@@ -437,17 +437,15 @@
       $('feeStatus').textContent = state.pendingFee
         ? 'รอแอดมินตรวจสอบ'
         : overdueFeeSatang > 10000
-          ? 'ค้างเกิน 100 บาท · กรุณาชำระ'
+          ? 'เกินกำหนดชำระ'
         : state.openFeeSatang > 0
           ? 'มียอดรอชำระ'
           : 'ไม่มียอดค้าง';
       const feeWarning = state.settlementBatchError || (state.eligibility.code === 'FEE_STATUS_ERROR'
         ? state.eligibility.message
         : overdueFeeSatang > 10000
-          ? `ค่าธรรมเนียมค้าง ${formatSatang(overdueFeeSatang)} บาท เกิน 100 บาท กรุณาชำระเพื่อรับงานต่อ`
-          : overdueFeeSatang > 0
-            ? `ค่าธรรมเนียมค้าง ${formatSatang(overdueFeeSatang)} บาท ยังรับงานได้ (ไม่เกิน 100 บาท)`
-            : '');
+          ? `ค่าธรรมเนียมค้าง ${formatSatang(overdueFeeSatang)} บาท กรุณาชำระเพื่อรับงานต่อ`
+          : '');
       $('feeWarning').textContent = feeWarning;
       $('feeWarning').className = feeWarning
         ? `rounded-lg p-2 text-xs ${overdueFeeSatang > 10000 || state.settlementBatchError ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-800'}`
