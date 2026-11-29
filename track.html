@@ -128,6 +128,7 @@
     let accountHistoryRequestId = 0;
     const trackTokenRetryKey = 'rundrop_track_token_retry';
     let map = null, driverMarker = null, routeLayer = null, pollTimer = null, waitTimer = null;
+    let mapHasInitialView = false;
     let routeReqId = 0, lastMsgCount = -1, unreadCount = 0;
 
     const $ = id => document.getElementById(id);
@@ -348,7 +349,13 @@
 
     function drawMap(d) {
       if (!map) {
-        map = L.map('map');
+        map = L.map('map', {
+          zoomControl: true,
+          scrollWheelZoom: true,
+          touchZoom: true,
+          doubleClickZoom: true,
+          dragging: true
+        });
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
@@ -371,7 +378,10 @@
         driverMarker = L.marker([d.driver.lat, d.driver.lng]).bindTooltip('คนขับ').addTo(map);
         pts.push([d.driver.lat, d.driver.lng]);
       }
-      if (pts.length) map.fitBounds(pts, { padding: [30, 30] });
+      if (pts.length && !mapHasInitialView) {
+        map.fitBounds(pts, { padding: [30, 30], maxZoom: 16 });
+        mapHasInitialView = true;
+      }
       setTimeout(() => map.invalidateSize(), 100);
 
       // วาดเส้นตามถนนระหว่างจุดรับและจุดส่ง (ถ้า OSRM ตอบกลับ)
