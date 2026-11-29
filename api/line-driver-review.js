@@ -13,6 +13,7 @@ const REQUIRED_DOC_TYPES = ['id_card', 'driver_license', 'criminal_record', 'sel
 const MAX_REASON_LENGTH = 250;
 const REJECTION_SESSION_MS = 15 * 60 * 1000;
 const FEE_REVIEW_SESSION_MS = 15 * 60 * 1000;
+const DRIVER_LIFF_ID = '2012603605-C9Lh060m';
 
 export const config = {
   api: { bodyParser: false }
@@ -97,15 +98,62 @@ function driverAcceptanceConfirmation(order) {
       footer: {
         type: 'box',
         layout: 'vertical',
+        spacing: 'sm',
+        contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#16a34a',
+            action: {
+              type: 'postback',
+              label: 'ยืนยันรับงาน',
+              data: `action=driver_accept_confirm&orderId=${encodeURIComponent(order.id)}`,
+              displayText: `ยืนยันรับงาน ${trackingCode}`
+            }
+          },
+          {
+            type: 'button',
+            style: 'secondary',
+            action: {
+              type: 'postback',
+              label: 'ไม่รับงาน',
+              data: `action=driver_accept_cancel&orderId=${encodeURIComponent(order.id)}`
+            }
+          }
+        ]
+      }
+    }
+  };
+}
+
+function driverAcceptedMessage(order) {
+  const trackingCode = String(order.tracking_code || `#${order.id}`);
+  return {
+    type: 'flex',
+    altText: `รับงาน ${trackingCode} แล้ว`,
+    contents: {
+      type: 'bubble',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'md',
+        contents: [
+          { type: 'text', text: 'รับงานเรียบร้อยแล้ว', weight: 'bold', size: 'lg', color: '#166534' },
+          { type: 'text', text: `งาน ${trackingCode}`, size: 'sm' },
+          { type: 'text', text: `ค่าจ้าง ${Number(order.price).toLocaleString('th-TH')} บาท`, weight: 'bold', size: 'md', color: '#16a34a' }
+        ]
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
         contents: [{
           type: 'button',
           style: 'primary',
           color: '#16a34a',
           action: {
-            type: 'postback',
-            label: 'ยืนยันรับงาน',
-            data: `action=driver_accept_confirm&orderId=${encodeURIComponent(order.id)}`,
-            displayText: `ยืนยันรับงาน ${trackingCode}`
+            type: 'uri',
+            label: 'เปิดหน้าคนขับ',
+            uri: `https://liff.line.me/${DRIVER_LIFF_ID}?orderId=${encodeURIComponent(order.id)}`
           }
         }]
       }
@@ -153,11 +201,15 @@ async function loadLineAcceptanceContext(lineUserId, orderId) {
 async function handleDriverAcceptPostback(event) {
   const params = new URLSearchParams(event.postback?.data || '');
   const action = params.get('action');
-  if (action !== 'driver_accept' && action !== 'driver_accept_confirm') return false;
+  if (!['driver_accept', 'driver_accept_confirm', 'driver_accept_cancel'].includes(action)) return false;
 
   const orderId = Number(params.get('orderId'));
   if (!Number.isSafeInteger(orderId) || orderId <= 0) {
     await reply(event.replyToken, 'รหัสงานไม่ถูกต้อง');
+    return true;
+  }
+  if (action === 'driver_accept_cancel') {
+    await reply(event.replyToken, 'ยกเลิกการรับงานแล้ว งานยังเปิดให้คนขับคนอื่นรับได้');
     return true;
   }
 
@@ -167,7 +219,7 @@ async function handleDriverAcceptPostback(event) {
     return true;
   }
   if (context.alreadyAccepted) {
-    await reply(event.replyToken, `คุณรับงาน ${context.order.tracking_code} แล้ว`);
+    await reply(event.replyToken, driverAcceptedMessage(context.order));
     return true;
   }
   if (action === 'driver_accept') {
@@ -205,7 +257,7 @@ async function handleDriverAcceptPostback(event) {
     return true;
   }
 
-  await reply(event.replyToken, `รับงาน ${acceptedOrder.tracking_code} เรียบร้อยแล้ว`);
+  await reply(event.replyToken, driverAcceptedMessage(acceptedOrder));
   return true;
 }
 

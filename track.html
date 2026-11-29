@@ -48,19 +48,6 @@
       <a href="customer_orders.html" class="block text-center bg-green-600 text-white text-xs font-bold py-2 rounded-lg">เรียกรถ</a>
     </div>
 
-    <!-- โหมดรอคนขับ -->
-    <div id="waiting" class="hidden bg-white rounded-2xl shadow p-4 space-y-2 text-center">
-      <p class="text-sm font-bold text-blue-600">กำลังเรียกรถ</p>
-      <p class="text-xs text-gray-500">เหลือเวลา <span id="countdown" class="font-bold">15:00</span></p>
-      <button id="cancelWaitingButton" type="button" class="hidden w-full rounded-lg border border-red-300 bg-red-50 py-2 text-xs font-bold text-red-700">ยกเลิกการเรียกรถ</button>
-      <div id="noDriver" class="hidden space-y-2">
-        <p class="text-sm font-bold text-red-600">ไม่พบคนขับในขณะนี้</p>
-        <p class="text-xs text-gray-600">ระบบค้นหาคนขับให้แล้ว 15 นาที แต่ยังไม่มีคนขับว่างรับงานตามประเภทรถที่เลือก</p>
-        <p class="text-xs text-gray-600">ลองเรียกใหม่อีกครั้ง หรือเลือกประเภทรถที่ใหญ่ขึ้นเพื่อเพิ่มโอกาสได้คนขับ</p>
-        <button id="retryBtn" class="w-full bg-green-600 text-white text-xs font-bold py-2 rounded-lg">ลองเรียกรถใหม่</button>
-      </div>
-    </div>
-
     <!-- ข้อมูลงาน -->
     <div id="orderSummary" class="bg-white rounded-2xl shadow p-4 space-y-2">
       <p class="text-xs text-gray-500">รหัสติดตาม</p>
@@ -81,6 +68,18 @@
 
     <!-- แผนที่และแชท -->
     <div id="panel" class="hidden space-y-4">
+      <div id="waiting" class="hidden rounded-2xl border border-blue-200 bg-blue-50 p-4 space-y-2 text-center">
+        <p class="text-sm font-bold text-blue-700">กำลังรอคนขับรับงาน</p>
+        <p class="text-xs text-gray-600">ระบบจะยกเลิกคำขอหากไม่มีคนขับรับภายใน <span id="countdown" class="font-bold text-blue-800">00:15</span></p>
+        <p id="waitError" class="hidden text-xs text-red-600"></p>
+        <button id="cancelWaitingButton" type="button" class="hidden w-full rounded-lg border border-red-300 bg-white py-2 text-xs font-bold text-red-700">ยกเลิกการเรียกรถ</button>
+        <div id="noDriver" class="hidden space-y-2">
+          <p class="text-sm font-bold text-red-600">ไม่พบคนขับในขณะนี้</p>
+          <p class="text-xs text-gray-600">ไม่มีคนขับรับงานภายใน 15 วินาที คำขอถูกยกเลิกแล้ว</p>
+          <p class="text-xs text-gray-600">ลองเรียกใหม่อีกครั้ง หรือเลือกประเภทรถที่ใหญ่ขึ้นเพื่อเพิ่มโอกาสได้คนขับ</p>
+          <button id="retryBtn" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ลองเรียกรถใหม่</button>
+        </div>
+      </div>
       <div id="map" class="h-64 rounded-2xl border"></div>
       <div class="bg-white rounded-2xl shadow p-4 space-y-2">
         <h3 class="text-xs font-bold">แชทกับคนขับ</h3>
@@ -112,7 +111,7 @@
   <script>
     const params = new URLSearchParams(location.search);
     const code = params.get('code') || '';
-    const WAIT_MS = 15 * 60 * 1000;
+    const WAIT_MS = 15 * 1000;
     const POLL_MS = 5000;
     const STATUS_TH = {
       NEW: 'กำลังเรียกรถ',
@@ -324,10 +323,10 @@
         closeCancelModal();
         clearInterval(waitTimer);
         waitTimer = null;
+        stopTracking();
         $('waiting').classList.add('hidden');
         $('noDriver').classList.add('hidden');
         await load();
-        startTracking();
       } catch (err) {
         $('cancelModalError').textContent = err.message || 'ยกเลิกงานไม่สำเร็จ';
         $('cancelModalError').classList.remove('hidden');
@@ -445,6 +444,11 @@
       loadChat();
     }
 
+    function stopTracking() {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
     $('verifyBtn').addEventListener('click', async () => {
       phone = $('phoneIn').value.replace(/\s/g, '');
       try {
@@ -485,6 +489,7 @@
       }
 
       if (params.get('wait') === '1') {
+        $('panel').classList.remove('hidden');
         $('waiting').classList.remove('hidden');
         $('verify').classList.add('hidden');
         setCancelButtons('NEW');
@@ -492,7 +497,17 @@
         let deadline = Date.now() + WAIT_MS;
         let waitCheckInProgress = false;
 
+        try {
+          await load();
+          startTracking();
+        } catch (error) {
+          $('status').textContent = error.message || 'โหลดสถานะงานไม่สำเร็จ';
+        }
+
         waitTimer = setInterval(async () => {
+          let left = deadline - Date.now();
+          let seconds = Math.max(0, Math.ceil(left / 1000));
+          $('countdown').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
           if (waitCheckInProgress) return;
           waitCheckInProgress = true;
 
@@ -503,14 +518,17 @@
             );
             const d = await res.json();
             if (res.ok) {
+              $('waitError').classList.add('hidden');
               const createdAt = Date.parse(d.order.createdAt);
               if (Number.isFinite(createdAt)) deadline = createdAt + WAIT_MS;
             }
             if (res.ok && d.order.status === 'CANCELLED') {
               clearInterval(waitTimer);
+              stopTracking();
               $('countdown').textContent = '00:00';
               setCancelButtons('CANCELLED');
               $('noDriver').classList.remove('hidden');
+              await load();
               return;
             }
             if (res.ok && d.order.status !== 'NEW') {
@@ -520,11 +538,14 @@
               startTracking();
               return;
             }
-          } catch (e) {}
+          } catch (error) {
+            $('waitError').textContent = error.message || 'ตรวจสอบสถานะงานไม่สำเร็จ';
+            $('waitError').classList.remove('hidden');
+          }
 
-          const left = deadline - Date.now();
-          const s = Math.max(0, Math.ceil(left / 1000));
-          $('countdown').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+          left = deadline - Date.now();
+          seconds = Math.max(0, Math.ceil(left / 1000));
+          $('countdown').textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
           if (left <= 0) {
             clearInterval(waitTimer);
@@ -546,20 +567,23 @@
               }
               if (!res.ok) throw new Error(result.error || 'ยกเลิกงานที่หมดเวลาไม่สำเร็จ');
               if (result.status === 'CANCELLED') {
+                stopTracking();
                 $('countdown').textContent = '00:00';
                 setCancelButtons('CANCELLED');
                 $('noDriver').classList.remove('hidden');
+                await load();
               } else {
                 $('waiting').classList.add('hidden');
                 await load();
                 startTracking();
               }
             } catch (err) {
-              $('msg').textContent = err.message || 'หมดเวลาค้นหาคนขับ แต่ยืนยันสถานะงานไม่สำเร็จ กรุณาลองเปิดหน้านี้ใหม่';
+              $('waitError').textContent = err.message || 'หมดเวลาค้นหาคนขับ แต่ยืนยันสถานะงานไม่สำเร็จ กรุณาลองเปิดหน้านี้ใหม่';
+              $('waitError').classList.remove('hidden');
             }
           }
           waitCheckInProgress = false;
-        }, 3000);
+        }, 1000);
       } else {
         load().then(startTracking).catch(err => { $('msg').textContent = err.message; });
       }
