@@ -70,12 +70,12 @@
     <div id="panel" class="hidden space-y-4">
       <div id="waiting" class="hidden rounded-2xl border border-blue-200 bg-blue-50 p-4 space-y-2 text-center">
         <p class="text-sm font-bold text-blue-700">กำลังรอคนขับรับงาน</p>
-        <p class="text-xs text-gray-600">ระบบจะยกเลิกคำขอหากไม่มีคนขับรับภายใน <span id="countdown" class="font-bold text-blue-800">00:15</span></p>
+        <p class="text-xs text-gray-600">ระบบจะยกเลิกคำขอหากไม่มีคนขับรับภายใน <span id="countdown" class="font-bold text-blue-800">10:00</span></p>
         <p id="waitError" class="hidden text-xs text-red-600"></p>
         <button id="cancelWaitingButton" type="button" class="hidden w-full rounded-lg border border-red-300 bg-white py-2 text-xs font-bold text-red-700">ยกเลิกการเรียกรถ</button>
         <div id="noDriver" class="hidden space-y-2">
           <p class="text-sm font-bold text-red-600">ไม่พบคนขับในขณะนี้</p>
-          <p class="text-xs text-gray-600">ไม่มีคนขับรับงานภายใน 15 วินาที คำขอถูกยกเลิกแล้ว</p>
+          <p class="text-xs text-gray-600">ไม่มีคนขับรับงานภายใน 10 นาที คำขอถูกยกเลิกแล้ว</p>
           <p class="text-xs text-gray-600">ลองเรียกใหม่อีกครั้ง หรือเลือกประเภทรถที่ใหญ่ขึ้นเพื่อเพิ่มโอกาสได้คนขับ</p>
           <button id="retryBtn" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ลองเรียกรถใหม่</button>
         </div>
@@ -111,7 +111,7 @@
   <script>
     const params = new URLSearchParams(location.search);
     const code = params.get('code') || '';
-    const WAIT_MS = 15 * 1000;
+    const WAIT_MS = 10 * 60 * 1000;
     const POLL_MS = 5000;
     const STATUS_TH = {
       NEW: 'กำลังเรียกรถ',
