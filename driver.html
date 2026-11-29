@@ -88,7 +88,7 @@
             <img id="depositQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระค่าประกันหรือค่าเปิดระบบ 100 บาท">
             <p class="text-center text-xs font-bold">สแกน PromptPay เพื่อชำระ 100.00 บาท แล้วแนบสลิป</p>
             <input id="depositSlip" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-xs">
-            <button id="depositSubmit" type="button" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ชำระค่าประกัน/เปิดระบบ 100 บาท</button>
+            <button id="depositSubmit" type="button" class="w-full rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white shadow-md transition hover:bg-green-800 hover:shadow-lg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-4 focus:ring-green-200">ชำระค่าประกัน/เปิดระบบ 100 บาท</button>
           </div>
           <button id="refundDeposit" type="button" class="hidden w-full rounded-lg border border-amber-400 bg-amber-50 py-2 text-xs font-bold text-amber-800">ขอถอนคืนเงินประกัน 100 บาท</button>
         </div>
@@ -106,7 +106,7 @@
             <img id="feeQr" class="hidden mx-auto h-48 w-48" alt="QR ชำระค่าธรรมเนียม">
             <p class="text-center text-xs font-bold">สแกนเพื่อชำระยอดด้านบน แล้วแนบสลิป</p>
             <input id="feeSlip" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-xs">
-            <button id="feeSubmit" type="button" class="w-full rounded-lg bg-green-600 py-2 text-xs font-bold text-white">ชำระค่าธรรมเนียมเพื่อรับงานต่อ</button>
+            <button id="feeSubmit" type="button" class="w-full rounded-xl bg-green-700 px-4 py-3 text-sm font-bold text-white shadow-md transition hover:bg-green-800 hover:shadow-lg active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-4 focus:ring-green-200">ชำระค่าธรรมเนียมเพื่อรับงานต่อ</button>
           </div>
           <p id="paymentPendingHint" class="hidden rounded-lg bg-blue-50 p-2 text-xs text-blue-800"></p>
         </div>
@@ -501,7 +501,9 @@
 
     async function submitPayment(kind, inputId, buttonId) {
       const button = $(buttonId);
+      const originalLabel = button.textContent;
       button.disabled = true;
+      button.textContent = 'กำลังส่งหลักฐาน...';
       try {
         const body = { kind };
         if (inputId) Object.assign(body, await fileAsBase64($(inputId).files[0]));
@@ -517,6 +519,7 @@
         say(error.message);
       } finally {
         button.disabled = false;
+        button.textContent = originalLabel;
       }
     }
 
