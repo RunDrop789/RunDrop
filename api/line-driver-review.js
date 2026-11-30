@@ -352,7 +352,7 @@ async function handleDriverProfilePostback(event) {
     return true;
   }
   const { data: driver, error: driverError } = await supabase
-    .from('drivers').select('id, line_user_id, name, phone, vehicle_type').eq('id', change.driver_id).maybeSingle();
+    .from('drivers').select('id, line_user_id, name, phone, vehicle_type, plate_number').eq('id', change.driver_id).maybeSingle();
   if (driverError || !driver) throw new Error(`Could not load profile change driver (${driverError?.code || 'not found'})`);
 
   if (action === 'driver_profile_reject') {
@@ -382,6 +382,7 @@ async function handleDriverProfilePostback(event) {
   }
   const driverChanges = { name: change.name, phone: change.phone };
   if (change.vehicle_type) driverChanges.vehicle_type = change.vehicle_type;
+  if (change.plate_number) driverChanges.plate_number = change.plate_number;
   if (change.doc_type && change.storage_path) {
     const { data: alreadyInserted, error: stagedDocumentError } = await supabase.from('driver_documents')
       .select('id').eq('driver_id', driver.id).eq('storage_path', change.storage_path).maybeSingle();
@@ -405,7 +406,7 @@ async function handleDriverProfilePostback(event) {
     .eq('id', requestId).eq('status', 'PENDING')
     .select('id').maybeSingle();
   if (approveError || !approvedChange) {
-    await supabase.from('drivers').update({ name: driver.name, phone: driver.phone, vehicle_type: driver.vehicle_type }).eq('id', driver.id);
+    await supabase.from('drivers').update({ name: driver.name, phone: driver.phone, vehicle_type: driver.vehicle_type, plate_number: driver.plate_number }).eq('id', driver.id);
     if (approveError) throw new Error(`Could not approve profile change (${approveError.code || 'database error'})`);
     await reply(event.replyToken, 'คำขอนี้ถูกตรวจสอบไปแล้ว กรุณาโหลดคำขอใหม่');
     return true;

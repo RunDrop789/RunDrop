@@ -99,7 +99,10 @@
               <option value="Fence Pickup">กระบะคอก</option>
               <option value="Box Truck">รถบรรทุกตู้ทึบ</option>
             </select>
-            <span class="mt-1 block text-[10px] text-gray-500">เปลี่ยนประเภทรถต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน</span>
+            <span class="mt-1 block text-[10px] text-gray-500">เปลี่ยนประเภทรถหรือทะเบียนต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน</span>
+          </label>
+          <label class="block text-xs font-bold">ทะเบียนรถ
+            <input id="profilePlateInput" required maxlength="20" class="mt-1 w-full rounded-lg border p-2 text-sm">
           </label>
           <div>
             <p class="mb-2 text-xs font-bold">รูปและเอกสาร</p>
@@ -682,6 +685,8 @@
       $('profilePhone').value = state.profile.phone || '';
       $('profileVehicleType').textContent = state.profile.vehicleType || '-';
       $('profilePlateNumber').textContent = `ทะเบียน ${state.profile.plateNumber || '-'}`;
+      $('profilePlateInput').value = state.profile.plateNumber || '';
+      $('profilePlateInput').dataset.original = state.profile.plateNumber || '';
       $('profileVehicleSelect').value = state.profile.vehicleType || 'Motorcycle';
       $('profileVehicleSelect').dataset.original = state.profile.vehicleType || 'Motorcycle';
       const selfie = state.docs.find(entry => entry.type === 'selfie');
@@ -778,11 +783,12 @@
         const body = {
           name: $('profileName').value.trim(),
           phone: $('profilePhone').value.replace(/\s/g, ''),
-          vehicleType: $('profileVehicleSelect').value
+          vehicleType: $('profileVehicleSelect').value,
+          plateNumber: $('profilePlateInput').value.trim()
         };
-        if (body.vehicleType !== $('profileVehicleSelect').dataset.original &&
+        if ((body.vehicleType !== $('profileVehicleSelect').dataset.original || body.plateNumber !== $('profilePlateInput').dataset.original) &&
             (!pendingProfilePhoto || pendingProfilePhoto.docType !== 'vehicle_photo')) {
-          throw new Error('เปลี่ยนประเภทรถต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน');
+          throw new Error('เปลี่ยนประเภทรถหรือทะเบียนต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน');
         }
         if (pendingProfilePhoto) Object.assign(body, pendingProfilePhoto);
         const result = await api('/api/driver?action=profile', { method: 'POST', body: JSON.stringify(body) });
