@@ -62,13 +62,36 @@
 
     <!-- ส่วนหลักเมื่อได้รับอนุมัติ -->
     <div id="dashboard" class="hidden space-y-4">
-      <nav class="sticky top-2 z-40 grid grid-cols-3 gap-2 rounded-2xl bg-white p-2 shadow" aria-label="เมนูคนขับ">
+      <nav class="sticky top-2 z-40 grid grid-cols-4 gap-2 rounded-2xl bg-white p-2 shadow" aria-label="เมนูคนขับ">
         <button type="button" data-tab="accept" class="driver-tab rounded-xl bg-green-700 py-3 text-xs font-bold text-white">รับงาน</button>
         <button type="button" data-tab="stats" class="driver-tab rounded-xl bg-gray-100 py-3 text-xs font-bold text-green-900">สถิติ</button>
+        <button type="button" data-tab="profile" class="driver-tab rounded-xl bg-gray-100 py-3 text-xs font-bold text-green-900">ข้อมูล Driver</button>
         <button type="button" data-tab="notifications" class="driver-tab rounded-xl bg-gray-100 py-3 text-xs font-bold text-green-900">
           แจ้งเตือน <span id="notificationBadge" class="hidden ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] text-white">0</span>
         </button>
       </nav>
+
+      <section id="profilePanel" class="driver-panel hidden rounded-2xl bg-white p-4 shadow space-y-4">
+        <div>
+          <h2 class="font-bold text-green-900">ข้อมูล Driver</h2>
+          <p class="text-[11px] text-gray-500">แก้ไขข้อมูลแล้วส่งให้แอดมินตรวจสอบก่อนนำไปใช้</p>
+        </div>
+        <p id="profileReviewNotice" class="hidden rounded-lg p-3 text-xs"></p>
+        <form id="driverProfileForm" class="space-y-3">
+          <label class="block text-xs font-bold">ชื่อ-นามสกุล
+            <input id="profileName" required maxlength="100" class="mt-1 w-full rounded-lg border p-2 text-sm">
+          </label>
+          <label class="block text-xs font-bold">เบอร์โทรศัพท์
+            <input id="profilePhone" required inputmode="tel" class="mt-1 w-full rounded-lg border p-2 text-sm">
+          </label>
+          <div>
+            <p class="mb-2 text-xs font-bold">รูปและเอกสาร</p>
+            <div id="profileDocuments" class="space-y-2"></div>
+            <p class="mt-2 text-[10px] text-gray-500">ส่งแก้ไขเอกสารได้ครั้งละ 1 รายการ แอดมินจะได้รับคำขอทาง LINE</p>
+          </div>
+          <button id="profileSubmit" type="submit" class="w-full rounded-xl bg-green-700 py-3 text-sm font-bold text-white disabled:opacity-50">ส่งให้แอดมินตรวจสอบ</button>
+        </form>
+      </section>
 
       <div id="acceptPanel" class="driver-panel space-y-4">
         <section class="rounded-2xl bg-green-800 p-4 shadow">
@@ -628,6 +651,75 @@
       return true;
     }
 
+    const PROFILE_DOCS = [
+      { type: 'id_card', label: 'บัตรประชาชน' },
+      { type: 'driver_license', label: 'ใบขับขี่' },
+      { type: 'criminal_record', label: 'ใบตรวจประวัติอาชญากรรม' },
+      { type: 'selfie', label: 'รูปถ่ายหน้า' }
+    ];
+    async function loadDriverProfile() {
+      const state = await api('/api/driver?action=profile');
+      $('profileName').value = state.profile.name || '';
+      $('profilePhone').value = state.profile.phone || '';
+      $('profileDocuments').innerHTML = PROFILE_DOCS.map(doc => {
+        const item = state.docs.find(entry => entry.type === doc.type);
+        return `<div class="flex items-center gap-2 rounded-lg border p-2">
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-bold">${doc.label}</p>
+            <p class="text-[10px] text-gray-500">${item?.uploaded ? 'มีเอกสารแล้ว' : 'ยังไม่มีเอกสาร'}</p>
+          </div>
+          ${item?.uploaded ? `<a href="${esc(item.url)}" target="_blank" rel="noopener" class="text-[11px] font-bold text-blue-700 underline">ดู</a>` : ''}
+          <input id="profileDoc-${doc.type}" data-profile-doc="${doc.type}" type="file" accept="image/jpeg,image/png,image/webp" class="hidden">
+          <label for="profileDoc-${doc.type}" class="cursor-pointer rounded-lg bg-gray-100 px-3 py-2 text-[11px] font-bold text-green-800">แก้ไข</label>
+        </div>`;
+      }).join('');
+
+      const notice = $('profileReviewNotice');
+      $('driverProfileForm').dataset.pendingReview = String(Boolean(state.pendingReview));
+      if (state.pendingReview) {
+        notice.textContent = 'ข้อมูลที่แก้ไขส่งให้แอดมินตรวจสอบทาง LINE แล้ว รอผลอนุมัติ';
+        notice.className = 'rounded-lg bg-amber-50 p-3 text-xs text-amber-900';
+      } else if (state.lastReview) {
+        notice.textContent = `คำขอก่อนหน้าไม่ผ่าน: ${state.lastReview.review_reason || 'กรุณาตรวจสอบข้อมูลและส่งใหม่'}`;
+        notice.className = 'rounded-lg bg-red-50 p-3 text-xs text-red-700';
+      } else {
+        notice.textContent = '';
+        notice.className = 'hidden rounded-lg p-3 text-xs';
+      }
+      $('driverProfileForm').querySelectorAll('input, button').forEach(control => {
+        control.disabled = Boolean(state.pendingReview);
+      });
+    }
+    $('profileDocuments').addEventListener('change', e => {
+      const input = e.target.closest('[data-profile-doc]');
+      if (!input || !input.files?.length) return;
+      document.querySelectorAll('[data-profile-doc]').forEach(other => {
+        if (other !== input) other.value = '';
+      });
+    });
+    $('driverProfileForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const button = $('profileSubmit');
+      button.disabled = true;
+      const fileInput = [...document.querySelectorAll('[data-profile-doc]')].find(input => input.files?.length);
+      try {
+        const body = {
+          name: $('profileName').value.trim(),
+          phone: $('profilePhone').value.replace(/\s/g, '')
+        };
+        if (fileInput) Object.assign(body, { docType: fileInput.dataset.profileDoc }, await fileAsBase64(fileInput.files[0]));
+        const result = await api('/api/driver?action=profile', { method: 'POST', body: JSON.stringify(body) });
+        const notice = $('profileReviewNotice');
+        notice.textContent = result.warning || result.message || 'ส่งคำขอให้แอดมินตรวจสอบแล้ว';
+        notice.className = `rounded-lg p-3 text-xs ${result.warning ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'}`;
+        await loadDriverProfile();
+      } catch (error) {
+        say(error.message);
+      } finally {
+        button.disabled = $('driverProfileForm').dataset.pendingReview === 'true';
+      }
+    });
+
     // ---------- งานที่กำลังทำ ----------
     async function loadJobs(includeHistory = true) {
       const d = await api(`/api/driver?action=jobs${includeHistory ? '' : '&history=0'}`);
@@ -1127,7 +1219,7 @@
     });
     function switchTab(tab) {
       activeTab = tab;
-      const panels = { accept: 'acceptPanel', stats: 'statsPanel', notifications: 'notificationsPanel' };
+      const panels = { accept: 'acceptPanel', stats: 'statsPanel', profile: 'profilePanel', notifications: 'notificationsPanel' };
       Object.entries(panels).forEach(([name, id]) => {
         $(id).classList.toggle('hidden', name !== tab);
       });
@@ -1140,6 +1232,8 @@
       });
       if (tab === 'stats') {
         loadJobs().catch(error => say(error.message));
+      } else if (tab === 'profile') {
+        loadDriverProfile().catch(error => say(error.message));
       } else if (tab === 'notifications') {
         loadPayments().catch(error => say(error.message));
       }
@@ -1411,11 +1505,26 @@
         idToken = liff.getIDToken();
         if (idToken) window.RunDropPwa?.activate(idToken, 'driver');
         if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดหน้านี้ผ่าน LINE อีกครั้ง');
+        if (linkedOrderId) {
+          const orderId = linkedOrderId;
+          linkedOrderId = null;
+          if (window.confirm('ยืนยันรับงานนี้หรือไม่?')) {
+            say('กำลังรับงาน...');
+            try {
+              const result = await api('/api/driver?action=accept', {
+                method: 'POST', body: JSON.stringify({ orderId: Number(orderId) })
+              });
+              say(`รับงาน ${result.order?.tracking_code || ''} แล้ว`);
+            } catch (error) {
+              say(error.message);
+            }
+          }
+        }
         say('กำลังโหลดข้อมูลคนขับ...');
         const approved = await loadStatus();
         if (!approved) return;
         $('dashboard').classList.remove('hidden');
-        await loadPayments();
+        loadPayments().catch(error => say(error.message));
         startRealtime();
         refresh().catch(e => say(e.message)).finally(startGps);
         pollTimer = setInterval(() => refresh().catch(err => say(err.message)), 5000);

@@ -334,6 +334,79 @@ async function handleRejectionStart(event, adminUserId, driverId) {
   return reply(event.replyToken, `พิมพ์เหตุผล Reject สำหรับใบสมัครของ ${driver.name} ภายใน 15 นาที (ไม่เกิน ${MAX_REASON_LENGTH} ตัวอักษร) หรือพิมพ์ ยกเลิก`);
 }
 
+async function handleDriverProfilePostback(event) {
+  const params = new URLSearchParams(event.postback?.data || '');
+  const action = params.get('action');
+  if (!['driver_profile_approve', 'driver_profile_reject'].includes(action)) return false;
+  const requestId = Number(params.get('requestId'));
+  if (!Number.isSafeInteger(requestId) || requestId <= 0) {
+    await reply(event.replyToken, 'รหัสคำขอแก้ไขไม่ถูกต้อง');
+    return true;
+  }
+  const { data: change, error } = await supabase
+    .from('driver_profile_change_requests')
+    .select('*').eq('id', requestId).maybeSingle();
+  if (error) throw new Error(`Could not load profile change request (${error.code || 'database error'})`);
+  if (!change || change.status !== 'PENDING') {
+    await reply(event.replyToken, 'คำขอนี้ถูกตรวจสอบไปแล้วหรือไม่พบคำขอ');
+    return true;
+  }
+  const { data: driver, error: driverError } = await supabase
+    .from('drivers').select('id, line_user_id').eq('id', change.driver_id).maybeSingle();
+  if (driverError || !driver) throw new Error(`Could not load profile change driver (${driverError?.code || 'not found'})`);
+
+  if (action === 'driver_profile_reject') {
+    const { error: rejectError } = await supabase
+      .from('driver_profile_change_requests')
+      .update({ status: 'REJECTED', review_reason: 'แอดมินไม่อนุมัติคำขอแก้ไข', reviewed_at: new Date().toISOString() })
+      .eq('id', requestId).eq('status', 'PENDING');
+    if (rejectError) throw new Error(`Could not reject profile change (${rejectError.code || 'database error'})`);
+    if (change.storage_path) await supabase.storage.from('driver-docs').remove([change.storage_path]);
+    try {
+      await sendWebPushToLineUser(driver.line_user_id, 'driver', {
+        title: 'คำขอแก้ไขข้อมูลคนขับ', body: 'แอดมินไม่อนุมัติคำขอ กรุณาติดต่อแอดมิน',
+        url: '/driver.html', tag: `driver-profile-rejected-${requestId}`
+      });
+    } catch (pushError) { console.error('driver profile rejection push failed:', pushError.message); }
+    await reply(event.replyToken, `Reject คำขอแก้ไขข้อมูล Driver #${driver.id} แล้ว`);
+    return true;
+  }
+
+  let previousDocuments = [];
+  if (change.doc_type && change.storage_path) {
+    const { data, error: previousError } = await supabase
+      .from('driver_documents').select('id, storage_path')
+      .eq('driver_id', driver.id).eq('doc_type', change.doc_type);
+    if (previousError) throw new Error(`Could not load previous driver document (${previousError.code || 'database error'})`);
+    previousDocuments = data || [];
+    const { error: insertDocumentError } = await supabase.from('driver_documents').insert([{
+      driver_id: driver.id, doc_type: change.doc_type, storage_path: change.storage_path
+    }]);
+    if (insertDocumentError) throw new Error(`Could not approve driver document (${insertDocumentError.code || 'database error'})`);
+  }
+  const driverChanges = { name: change.name, phone: change.phone };
+  if (change.doc_type === 'selfie' && change.storage_path) driverChanges.selfie_path = change.storage_path;
+  const { error: updateDriverError } = await supabase.from('drivers').update(driverChanges).eq('id', driver.id);
+  if (updateDriverError) throw new Error(`Could not update driver profile (${updateDriverError.code || 'database error'})`);
+  const { error: approveError } = await supabase
+    .from('driver_profile_change_requests')
+    .update({ status: 'APPROVED', reviewed_at: new Date().toISOString(), review_reason: null })
+    .eq('id', requestId).eq('status', 'PENDING');
+  if (approveError) throw new Error(`Could not approve profile change (${approveError.code || 'database error'})`);
+  if (previousDocuments.length) {
+    await supabase.storage.from('driver-docs').remove(previousDocuments.map(document => document.storage_path));
+    await supabase.from('driver_documents').delete().in('id', previousDocuments.map(document => document.id));
+  }
+  try {
+    await sendWebPushToLineUser(driver.line_user_id, 'driver', {
+      title: 'ข้อมูลคนขับได้รับการอนุมัติ', body: 'แอดมินอนุมัติการแก้ไขข้อมูลแล้ว',
+      url: '/driver.html', tag: `driver-profile-approved-${requestId}`
+    });
+  } catch (pushError) { console.error('driver profile approval push failed:', pushError.message); }
+  await reply(event.replyToken, `อนุมัติการแก้ไขข้อมูล Driver #${driver.id} แล้ว`);
+  return true;
+}
+
 async function handlePostback(event, adminUserId) {
   const params = new URLSearchParams(event.postback?.data || '');
   const action = params.get('action');
@@ -691,6 +764,7 @@ export default async function handler(req, res) {
       if (adminUserId && event.source?.userId === adminUserId && event.type === 'postback' && await handleAdminAccessPostback(event, adminUserId)) continue;
       if (!adminUserId || event.source?.userId !== adminUserId) continue;
       if (event.type === 'postback') {
+        if (await handleDriverProfilePostback(event)) continue;
         await handlePostback(event, adminUserId);
       } else if (event.type === 'message' && event.message?.type === 'text') {
         const handledFeeAmount = await handleFeePaymentAmount(event, adminUserId);
