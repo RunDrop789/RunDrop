@@ -57,14 +57,23 @@
 
     <!-- ส่วนหลักเมื่อได้รับอนุมัติ -->
     <div id="dashboard" class="hidden space-y-4">
+      <nav class="sticky top-2 z-40 grid grid-cols-3 gap-2 rounded-2xl bg-white p-2 shadow" aria-label="เมนูคนขับ">
+        <button type="button" data-tab="accept" class="driver-tab rounded-xl bg-green-700 py-3 text-xs font-bold text-white">รับงาน</button>
+        <button type="button" data-tab="stats" class="driver-tab rounded-xl bg-gray-100 py-3 text-xs font-bold text-green-900">สถิติ</button>
+        <button type="button" data-tab="notifications" class="driver-tab rounded-xl bg-gray-100 py-3 text-xs font-bold text-green-900">
+          แจ้งเตือน <span id="notificationBadge" class="hidden ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] text-white">0</span>
+        </button>
+      </nav>
 
-      <section class="rounded-2xl bg-green-800 p-4 shadow">
-        <h2 class="mb-2 text-lg font-bold text-white">กดรับงาน</h2>
-        <div id="orderList" class="space-y-3"></div>
-      </section>
+      <div id="acceptPanel" class="driver-panel space-y-4">
+        <section class="rounded-2xl bg-green-800 p-4 shadow">
+          <h2 class="mb-2 text-lg font-bold text-white">กดรับงาน</h2>
+          <div id="orderList" class="space-y-3"></div>
+        </section>
+        <div id="activeList" class="space-y-4"></div>
+      </div>
 
-      <div id="activeList" class="space-y-4"></div>
-
+      <div id="notificationsPanel" class="driver-panel hidden space-y-4">
       <section id="paymentsCard" class="rounded-2xl bg-white p-4 shadow space-y-3">
         <h2 class="font-bold text-green-900">ค่าธรรมเนียมและเงินประกัน</h2>
         <p id="paymentRecipient" class="text-[11px] text-gray-500"></p>
@@ -108,7 +117,6 @@
         </div>
         <div id="paymentHistory" class="space-y-1"></div>
       </section>
-
       <section class="rounded-2xl bg-green-800 p-4 text-center text-white shadow">
         <p class="text-sm font-bold">สรุปยอดคนขับวันนี้</p>
         <div class="mt-3 grid grid-cols-2 gap-3">
@@ -123,6 +131,7 @@
           </div>
         </div>
       </section>
+      </div>
 
       <!-- Camera capture modal -->
       <div id="cameraBox" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/60 p-4"
@@ -138,8 +147,7 @@
         </div>
       </div>
 
-      <button id="statsToggle" type="button" class="w-full rounded-xl bg-white py-3 text-sm font-bold text-green-800 shadow" aria-expanded="false">ดูสถิติ</button>
-      <div id="statsPanel" class="hidden bg-white rounded-2xl shadow p-4 space-y-3">
+      <div id="statsPanel" class="driver-panel hidden bg-white rounded-2xl shadow p-4 space-y-3">
         <div class="flex gap-2 text-xs font-bold">
           <button data-g="day" class="gbtn flex-1 py-1 rounded-lg">รายวัน</button>
           <button data-g="week" class="gbtn flex-1 py-1 rounded-lg">รายสัปดาห์</button>
@@ -223,6 +231,7 @@
 
     let idToken = null, activeOrders = [], history = [], gran = 'day', selectedKey = null;
     let paymentState = null, lastPaymentsRefresh = 0;
+    let activeTab = 'accept';
     let linkedOrderFocused = false;
     let renderedActiveSignature = null, refreshInProgress = false, refreshQueued = false;
     let pendingAction = null, pendingCancelOrderId = null, camStream = null, camCallback = null;
@@ -500,6 +509,17 @@
 
       $('onlineToggle').checked = state.eligibility.canAccept && $('onlineToggle').checked;
       $('onlineToggle').disabled = !state.eligibility.canAccept;
+
+      const notificationCount = [
+        state.depositStatus === 'UNPAID',
+        state.openFeeSatang > 0,
+        state.pendingDeposit,
+        state.pendingFee,
+        state.pendingRefund
+      ].filter(Boolean).length;
+      const badge = $('notificationBadge');
+      badge.textContent = String(notificationCount);
+      badge.classList.toggle('hidden', notificationCount === 0);
     }
 
     async function loadPayments() {
@@ -572,8 +592,8 @@
     }
 
     // ---------- งานที่กำลังทำ ----------
-    async function loadJobs() {
-      const d = await api('/api/driver?action=jobs');
+    async function loadJobs(includeHistory = true) {
+      const d = await api(`/api/driver?action=jobs${includeHistory ? '' : '&history=0'}`);
       history = d.history;
       activeOrders = d.active || [];
       renderActive();
@@ -1007,12 +1027,27 @@
     $('bars').addEventListener('click', e => {
       if (e.target.dataset.k) { selectedKey = e.target.dataset.k; renderStats(); }
     });
-    $('statsToggle').addEventListener('click', () => {
-      const expanded = $('statsPanel').classList.contains('hidden');
-      $('statsPanel').classList.toggle('hidden', !expanded);
-      $('statsToggle').textContent = expanded ? 'ซ่อนสถิติ' : 'ดูสถิติ';
-      $('statsToggle').setAttribute('aria-expanded', String(expanded));
-      if (expanded) $('statsPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    function switchTab(tab) {
+      activeTab = tab;
+      const panels = { accept: 'acceptPanel', stats: 'statsPanel', notifications: 'notificationsPanel' };
+      Object.entries(panels).forEach(([name, id]) => {
+        $(id).classList.toggle('hidden', name !== tab);
+      });
+      document.querySelectorAll('.driver-tab').forEach(button => {
+        const selected = button.dataset.tab === tab;
+        button.classList.toggle('bg-green-700', selected);
+        button.classList.toggle('text-white', selected);
+        button.classList.toggle('bg-gray-100', !selected);
+        button.classList.toggle('text-green-900', !selected);
+      });
+      if (tab === 'stats') {
+        loadJobs().catch(error => say(error.message));
+      } else if (tab === 'notifications') {
+        loadPayments().catch(error => say(error.message));
+      }
+    }
+    document.querySelectorAll('.driver-tab').forEach(button => {
+      button.addEventListener('click', () => switchTab(button.dataset.tab));
     });
     document.querySelectorAll('.gbtn').forEach(b => b.addEventListener('click', () => {
       gran = b.dataset.g;
@@ -1083,7 +1118,10 @@
           <span class="absolute inset-0 flex items-center justify-center text-xs font-bold text-gray-500 pointer-events-none">รับงานไม่ได้ · กรุณาชำระก่อน</span>
           <div class="absolute left-0 top-0 h-10 w-10 rounded-full bg-gray-400 text-white flex items-center justify-center font-bold">×</div>
         </div>
+        <button type="button" data-open-notifications class="w-full rounded-lg bg-amber-50 py-2 text-xs font-bold text-amber-800">ดูรายการและวิธีชำระในหน้าแจ้งเตือน</button>
       </div>`;
+      const notificationButton = $('orderList').querySelector('[data-open-notifications]');
+      if (notificationButton) notificationButton.addEventListener('click', () => switchTab('notifications'));
     }
 
     async function loadAvailable() {
@@ -1218,9 +1256,16 @@
       if (refreshInProgress) return;
       refreshInProgress = true;
       try {
-        if (Date.now() - lastPaymentsRefresh >= 30000) await loadPayments();
+        if (activeTab === 'notifications') {
+          await loadPayments();
+          return;
+        }
+        if (activeTab === 'stats') {
+          await loadJobs(true);
+          return;
+        }
         if (activeOrders.length >= MAX_ACTIVE) {
-          await loadJobs();
+          await loadJobs(false);
           if (activeOrders.length >= MAX_ACTIVE) {
             if (paymentState && !paymentState.eligibility.canAccept) {
               renderBlockedAcceptance(paymentState.eligibility.message);
@@ -1233,7 +1278,7 @@
           return;
         }
 
-        const results = await Promise.allSettled([loadJobs(), loadAvailable()]);
+        const results = await Promise.allSettled([loadJobs(false), loadAvailable()]);
         const failed = results.find(result => result.status === 'rejected');
         if (failed) throw failed.reason;
         if (activeOrders.length >= MAX_ACTIVE) {
