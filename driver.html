@@ -246,6 +246,12 @@
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
+    function phoneLink(phone) {
+      const number = String(phone || '').trim();
+      return number
+        ? `<a href="tel:${encodeURIComponent(number)}" class="font-bold text-green-700 underline">${esc(number)}</a>`
+        : '<span class="text-gray-400">ไม่ระบุเบอร์</span>';
+    }
     function formatSatang(satang) {
       return (Number(satang || 0) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
@@ -677,7 +683,9 @@
           <p class="text-xs font-bold text-green-800">${esc(STATUS_TH[o.status] || o.status)}</p>
           <p class="text-xs">รับ: <span data-location-order="${o.id}" data-location-kind="pickup">${locationLabel(o.pickup_place)}</span></p>
           <p class="text-xs">ส่ง: <span data-location-order="${o.id}" data-location-kind="dropoff">${locationLabel(o.destination)}</span></p>
-          <p class="text-xs">ลูกค้า: ${esc(o.customer_name)} · <a href="tel:${esc(o.phone)}" class="text-green-700 font-bold">โทรหาลูกค้า</a></p>
+          <p class="text-xs">ผู้เรียกรถ: ${esc(o.customer_name)} · ${phoneLink(o.phone)}</p>
+          <p class="text-xs">ผู้ส่ง: ${esc(o.pickup_contact_name || '-')} · ${phoneLink(o.pickup_contact_phone)}</p>
+          <p class="text-xs">ผู้รับ: ${esc(o.dropoff_contact_name || '-')} · ${phoneLink(o.dropoff_contact_phone)}</p>
           <div id="map-${o.id}" class="h-48 rounded-xl border"></div>
           ${hasNav ? `<a href="${navUrl}" target="_blank" rel="noopener" class="block w-full text-center bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2 rounded-lg">${navText}</a>` : ''}
           ${o.status === 'ACCEPTED' ? `<button type="button" data-cancel="${o.id}" class="w-full rounded-lg border border-red-300 bg-red-50 py-2 text-xs font-bold text-red-700">ยกเลิกงาน</button>` : ''}
@@ -1154,6 +1162,8 @@
             </div>
             <p class="text-xs">รับ: <span data-location-order="${o.id}" data-location-kind="pickup">${locationLabel(o.pickup_place)}</span></p>
             <p class="text-xs">ส่ง: <span data-location-order="${o.id}" data-location-kind="dropoff">${locationLabel(o.destination)}</span></p>
+            <p class="text-xs">ผู้ส่ง: ${esc(o.pickup_contact_name || '-')} · ${phoneLink(o.pickup_contact_phone)}</p>
+            <p class="text-xs">ผู้รับ: ${esc(o.dropoff_contact_name || '-')} · ${phoneLink(o.dropoff_contact_phone)}</p>
             <p class="text-[11px] text-gray-600 font-bold">${o.to_pickup_km != null ? `ห่างคุณ ${esc(o.to_pickup_km)} กม. · ` : ''}รับไปส่ง ${esc(o.distance_km)} กม.</p>
             ${o.customer_note ? `<p class="text-[11px] text-gray-500">หมายเหตุ: ${esc(o.customer_note)}</p>` : ''}
             <div class="swipe-track relative h-10 mt-2 rounded-full bg-green-100 overflow-hidden select-none" data-id="${o.id}">

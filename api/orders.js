@@ -137,6 +137,17 @@ export default async function handler(req, res) {
     const phone = String(b.phone || '')
       .replace(/\s/g, '');
  
+    const pickupContactName = String(b.pickupContactName || '')
+      .trim()
+      .slice(0, 100);
+    const pickupContactPhone = String(b.pickupContactPhone || '')
+      .replace(/[\s()-]/g, '');
+    const dropoffContactName = String(b.dropoffContactName || '')
+      .trim()
+      .slice(0, 100);
+    const dropoffContactPhone = String(b.dropoffContactPhone || '')
+      .replace(/[\s()-]/g, '');
+
     const rawVehicleType = String(
       b.vehicleType || ''
     );
@@ -165,6 +176,17 @@ export default async function handler(req, res) {
     ) {
       return res.status(400).json({
         error: 'ชื่อหรือเบอร์ไม่ถูกต้อง'
+      });
+    }
+
+    if (
+      !pickupContactName ||
+      !/^0\d{8,9}$/.test(pickupContactPhone) ||
+      !dropoffContactName ||
+      !/^0\d{8,9}$/.test(dropoffContactPhone)
+    ) {
+      return res.status(400).json({
+        error: 'กรุณากรอกชื่อและเบอร์โทรผู้ส่งและผู้รับให้ถูกต้อง'
       });
     }
 
@@ -291,6 +313,10 @@ export default async function handler(req, res) {
           status: 'NEW',
           tracking_code: trackingCode,
           customer_note: remark,
+          pickup_contact_name: pickupContactName,
+          pickup_contact_phone: pickupContactPhone,
+          dropoff_contact_name: dropoffContactName,
+          dropoff_contact_phone: dropoffContactPhone,
           pickup_lat: pickup.lat,
           pickup_lng: pickup.lng,
           dropoff_lat: dropoff.lat,
@@ -319,6 +345,10 @@ export default async function handler(req, res) {
         id: createdOrder.id,
         pickupText: pickupText || `พิกัด: ${pickup.lat.toFixed(6)}, ${pickup.lng.toFixed(6)}`,
         dropoffText: dropoffText || `พิกัด: ${dropoff.lat.toFixed(6)}, ${dropoff.lng.toFixed(6)}`,
+        pickupContactName,
+        pickupContactPhone,
+        dropoffContactName,
+        dropoffContactPhone,
         vehicleType,
         pickupLat: pickup.lat,
         pickupLng: pickup.lng,

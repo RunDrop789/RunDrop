@@ -57,13 +57,13 @@
         <!-- ชื่อและเบอร์ -->
         <div>
           <label class="block text-xs font-bold mb-1">
-            ชื่อผู้ส่ง / เบอร์โทรศัพท์ *
+            ชื่อผู้เรียกรถ / เบอร์โทรศัพท์ *
             <span id="firstTimePhoneBadge" class="text-[10px] text-green-700 font-normal hidden">(กรอกครั้งแรกเท่านั้น)</span>
           </label>
           <div class="grid grid-cols-2 gap-2">
-            <input type="text" id="senderName" required placeholder="ชื่อผู้ติดต่อ"
+            <input type="text" id="senderName" required placeholder="ชื่อผู้เรียกรถ"
               class="border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
-            <input type="tel" id="senderPhone" required placeholder="เบอร์โทรศัพท์"
+            <input type="tel" id="senderPhone" required placeholder="เบอร์ผู้เรียกรถ"
               class="border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
           </div>
         </div>
@@ -82,6 +82,12 @@
           </div>
           <textarea id="pickupLocation" required rows="2" placeholder="พิมพ์ชื่อสถานที่ เช่น Future Park หรือกดเลือกจากแผนที่"
             class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600"></textarea>
+          <div class="mt-2 grid grid-cols-2 gap-2">
+            <input type="text" id="pickupContactName" required maxlength="100" autocomplete="name" placeholder="ชื่อผู้ส่ง"
+              class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
+            <input type="tel" id="pickupContactPhone" required maxlength="15" inputmode="tel" autocomplete="tel" placeholder="เบอร์ผู้ส่ง"
+              class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
+          </div>
         </div>
 
         <!-- จุดส่งสินค้า -->
@@ -98,6 +104,12 @@
           </div>
           <textarea id="dropoffLocation" required rows="2" placeholder="พิมพ์ชื่อสถานที่ เช่น Future Park หรือกดเลือกจากแผนที่"
             class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600"></textarea>
+          <div class="mt-2 grid grid-cols-2 gap-2">
+            <input type="text" id="dropoffContactName" required maxlength="100" autocomplete="name" placeholder="ชื่อผู้รับ"
+              class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
+            <input type="tel" id="dropoffContactPhone" required maxlength="15" inputmode="tel" autocomplete="tel" placeholder="เบอร์ผู้รับ"
+              class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
+          </div>
         </div>
 
         <!-- หมายเหตุ -->
@@ -683,6 +695,10 @@
       const phone = document.getElementById('senderPhone').value.trim();
       const pickupText = document.getElementById('pickupLocation').value.trim();
       const dropoffText = document.getElementById('dropoffLocation').value.trim();
+      const pickupContactName = document.getElementById('pickupContactName').value.trim();
+      const pickupContactPhone = document.getElementById('pickupContactPhone').value.trim();
+      const dropoffContactName = document.getElementById('dropoffContactName').value.trim();
+      const dropoffContactPhone = document.getElementById('dropoffContactPhone').value.trim();
       const remark = document.getElementById('remark').value.trim();
       const customerPhoto = customerPhotoData
         ? { mimeType: 'image/jpeg', data: customerPhotoData }
@@ -691,6 +707,10 @@
 
       if (!name || !phone) {
         alert('กรุณากรอกชื่อและเบอร์โทรศัพท์');
+        return;
+      }
+      if (!pickupContactName || !pickupContactPhone || !dropoffContactName || !dropoffContactPhone) {
+        alert('กรุณากรอกชื่อและเบอร์โทรผู้ส่งและผู้รับ');
         return;
       }
       if (!coords.pickup || !coords.dropoff) {
@@ -719,6 +739,8 @@
           body: JSON.stringify({
             name, phone, vehicleType: selectedType,
             pickupText, dropoffText,
+            pickupContactName, pickupContactPhone,
+            dropoffContactName, dropoffContactPhone,
             pickup: coords.pickup,
             dropoff: coords.dropoff,
             remark,
@@ -728,7 +750,9 @@
         const body = await res.json().catch(() => ({}));
         if (res.status === 401 && /token/i.test(body.error || '')) {
           sessionStorage.setItem(bookingDraftKey, JSON.stringify({
-            name, phone, pickupText, dropoffText, remark,
+            name, phone, pickupText, dropoffText,
+            pickupContactName, pickupContactPhone,
+            dropoffContactName, dropoffContactPhone, remark,
             pickup: coords.pickup, dropoff: coords.dropoff, vehicleType: selectedType,
             customerPhoto: customerPhotoData
           }));
@@ -810,6 +834,10 @@
           document.getElementById('senderPhone').value = bookingDraft.phone || '';
           document.getElementById('pickupLocation').value = bookingDraft.pickupText || '';
           document.getElementById('dropoffLocation').value = bookingDraft.dropoffText || '';
+          document.getElementById('pickupContactName').value = bookingDraft.pickupContactName || '';
+          document.getElementById('pickupContactPhone').value = bookingDraft.pickupContactPhone || '';
+          document.getElementById('dropoffContactName').value = bookingDraft.dropoffContactName || '';
+          document.getElementById('dropoffContactPhone').value = bookingDraft.dropoffContactPhone || '';
           document.getElementById('remark').value = bookingDraft.remark || '';
           showCustomerPhoto(bookingDraft.customerPhoto || null);
           coords.pickup = bookingDraft.pickup || null;
