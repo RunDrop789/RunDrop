@@ -31,6 +31,7 @@ export default async function handler(req, res) {
       created_at
     `)
     .eq('line_user_id', lineUserId)
+    .is('deleted_at', null)
     .order('created_at', {
       ascending: false
     });

@@ -10,6 +10,7 @@ export default async function handler(req, res) {
     .from('orders')
     .select('*')
     .eq('line_user_id', lineUserId)
+    .is('deleted_at', null)
     .in('status', [
       'NEW',
       'ACCEPTED',

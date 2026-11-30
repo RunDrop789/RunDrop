@@ -16,6 +16,7 @@ async function handleList(req, res, src) {
     .from('orders')
     .select('tracking_code, status, price, pickup_place, destination, created_at')
     .eq('phone', phone)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(10);
   if (error) {
@@ -65,6 +66,7 @@ async function handleAccount(req, res) {
     .from('orders')
     .select(columns)
     .eq('line_user_id', lineUserId)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(1000);
   if (dateRange) {
@@ -77,6 +79,7 @@ async function handleAccount(req, res) {
       .from('orders')
       .select(columns)
       .eq('line_user_id', lineUserId)
+      .is('deleted_at', null)
       .in('status', ['NEW', 'ACCEPTED', 'PICKED_UP'])
       .order('created_at', { ascending: false })
       .limit(100)
@@ -123,6 +126,7 @@ async function handleStatus(req, res, src) {
     .from('orders')
     .select('id, tracking_code, status, price, phone, line_user_id, pickup_place, destination, pickup_lat, pickup_lng, dropoff_lat, dropoff_lng, driver_id, created_at')
     .eq('tracking_code', code)
+    .is('deleted_at', null)
     .maybeSingle();
   if (error) {
     console.error('track find error:', error.code);
@@ -190,7 +194,7 @@ async function handleMessages(req, res, src) {
   if (!CODE_RE.test(code)) return res.status(400).json({ error: 'รหัสติดตามไม่ถูกต้อง' });
 
   const { data: o, error: findErr } = await supabase
-    .from('orders').select('id, phone, line_user_id').eq('tracking_code', code).maybeSingle();
+    .from('orders').select('id, phone, line_user_id').eq('tracking_code', code).is('deleted_at', null).maybeSingle();
   if (findErr) return res.status(500).json({ error: 'db error' });
   if (!o || !(await canAccessOrder(req, o, phone))) return res.status(404).json({ error: 'ไม่พบงาน หรือไม่มีสิทธิ์ดูงานนี้' });
 

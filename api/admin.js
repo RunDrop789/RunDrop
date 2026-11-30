@@ -92,15 +92,18 @@ function dateBounds(period) {
 async function dashboard(req, res) {
   const auth = await getAdminFromRequest(req);
   if (auth.error) return res.status(auth.status).json({ error: auth.error });
-  const [driversResult, feeResult, settlementResult, submissionsResult, docsResult, trashResult] = await Promise.all([
+  const orderCutoff = new Date(Date.now() - 90 * 86400000).toISOString();
+  const [driversResult, feeResult, settlementResult, submissionsResult, docsResult, trashResult, oldOrdersResult, orderTrashResult] = await Promise.all([
     supabase.from('drivers').select('id,name,phone,status,vehicle_type,plate_number,is_online,deposit_status,last_lat,last_lng,location_updated_at,created_at,deleted_at').order('created_at', { ascending: false }).limit(1000),
     supabase.from('driver_fee_ledger').select('driver_id,price_satang,fee_satang,delivered_at,settlement_id'),
     supabase.from('driver_daily_settlements').select('driver_id,amount_satang,status,due_at,settlement_date'),
     supabase.from('driver_payment_submissions').select('id,driver_id,kind,amount_satang,status,proof_path,created_at').eq('status', 'PENDING'),
     supabase.from('driver_documents').select('id,driver_id,doc_type,storage_path').order('id', { ascending: false }),
-    supabase.from('drivers').select('id,name,phone,deleted_at').not('deleted_at', 'is', null).gte('deleted_at', new Date(Date.now() - 30 * 86400000).toISOString()).order('deleted_at', { ascending: false })
+    supabase.from('drivers').select('id,name,phone,deleted_at').not('deleted_at', 'is', null).gte('deleted_at', new Date(Date.now() - 30 * 86400000).toISOString()).order('deleted_at', { ascending: false }),
+    supabase.from('orders').select('id,tracking_code,status,created_at,pickup_place,destination,price').is('deleted_at', null).lt('created_at', orderCutoff).in('status', ['DELIVERED', 'CANCELLED']).order('created_at', { ascending: true }).limit(100),
+    supabase.from('orders').select('id,tracking_code,status,created_at,deleted_at,pickup_place,destination,price').not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(200)
   ]);
-  for (const result of [driversResult, feeResult, settlementResult, submissionsResult, docsResult, trashResult]) {
+  for (const result of [driversResult, feeResult, settlementResult, submissionsResult, docsResult, trashResult, oldOrdersResult, orderTrashResult]) {
     if (result.error) throw new Error(`Could not load admin dashboard (${result.error.code || result.error.message})`);
   }
   const drivers = driversResult.data || [];
@@ -145,7 +148,37 @@ async function dashboard(req, res) {
       depositStatus: d.deposit_status
     })), pendingDrivers: driversOut.filter(d => d.status === 'PENDING'),
     pendingPayments: proofRows.map(p => ({ ...p, driver: driversById.get(String(p.driver_id)) || null })),
-    trash: trashResult.data || [] });
+    trash: trashResult.data || [], oldOrders: oldOrdersResult.data || [], orderTrash: orderTrashResult.data || [] });
+}
+
+async function mutateOrder(req, res, restore = false) {
+  const auth = await getAdminFromRequest(req);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const orderId = Number(req.body?.orderId);
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) return res.status(400).json({ error: 'รหัสงานไม่ถูกต้อง' });
+
+  const { data: order, error } = await supabase.from('orders')
+    .select('id,status,created_at,deleted_at').eq('id', orderId).maybeSingle();
+  if (error) throw new Error(`Could not load order for trash (${error.code})`);
+  if (!order) return res.status(404).json({ error: 'ไม่พบงานนี้' });
+  if (restore) {
+    if (!order.deleted_at) return res.status(409).json({ error: 'งานนี้ไม่ได้อยู่ในถังขยะ' });
+  } else {
+    const cutoff = Date.now() - 90 * 86400000;
+    if (order.deleted_at) return res.status(409).json({ error: 'งานนี้อยู่ในถังขยะแล้ว' });
+    if (new Date(order.created_at).getTime() > cutoff) return res.status(403).json({ error: 'ลบได้เฉพาะงานที่มีอายุครบ 90 วันแล้ว' });
+    if (!['DELIVERED', 'CANCELLED'].includes(order.status)) return res.status(409).json({ error: 'ย้ายได้เฉพาะงานที่ส่งสำเร็จหรือยกเลิกแล้ว' });
+  }
+
+  let query = supabase.from('orders').update(restore
+    ? { deleted_at: null, deleted_by: null }
+    : { deleted_at: new Date().toISOString(), deleted_by: auth.admin.line_user_id }
+  ).eq('id', orderId);
+  query = restore ? query.not('deleted_at', 'is', null) : query.is('deleted_at', null).lt('created_at', new Date(Date.now() - 90 * 86400000).toISOString()).in('status', ['DELIVERED', 'CANCELLED']);
+  const { data, error: updateError } = await query.select('id').maybeSingle();
+  if (updateError) throw new Error(`Could not ${restore ? 'restore' : 'trash'} order (${updateError.code})`);
+  if (!data) return res.status(409).json({ error: 'สถานะงานเปลี่ยนแล้ว กรุณารีเฟรช' });
+  return res.json({ ok: true });
 }
 
 async function mutateDriver(req, res, restore = false) {
@@ -171,6 +204,8 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && action === 'dashboard') return await dashboard(req, res);
     if (req.method === 'POST' && action === 'delete-driver') return await mutateDriver(req, res, false);
     if (req.method === 'POST' && action === 'restore-driver') return await mutateDriver(req, res, true);
+    if (req.method === 'POST' && action === 'delete-order') return await mutateOrder(req, res, false);
+    if (req.method === 'POST' && action === 'restore-order') return await mutateOrder(req, res, true);
     return res.status(404).json({ error: 'unknown admin action' });
   } catch (error) {
     console.error('admin endpoint failed:', error.message);
