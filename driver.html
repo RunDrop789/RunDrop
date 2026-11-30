@@ -700,7 +700,8 @@
           </div>
           ${item?.uploaded && item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener" class="text-[11px] font-bold text-blue-700 underline">ดู</a>` : (item?.uploaded ? '<span class="text-[10px] text-gray-400">มีไฟล์แนบ</span>' : '')}
           ${['selfie', 'vehicle_photo'].includes(doc.type)
-            ? `<button type="button" data-capture-profile-doc="${doc.type}" class="rounded-lg bg-gray-100 px-3 py-2 text-[11px] font-bold text-green-800">ถ่ายรูปใหม่</button>`
+            ? `<input id="profileCamera-${doc.type}" data-profile-camera="${doc.type}" type="file" accept="image/*" capture="${doc.type === 'selfie' ? 'user' : 'environment'}" class="hidden">
+               <button type="button" data-capture-profile-doc="${doc.type}" class="rounded-lg bg-gray-100 px-3 py-2 text-[11px] font-bold text-green-800">ถ่ายจากกล้อง</button>`
             : '<span class="text-[10px] text-gray-400">แก้ไขไม่ได้</span>'}
         </div>`;
       }).join('');
@@ -759,21 +760,38 @@
         reader.readAsDataURL(blob);
       });
     }
+    async function setPendingProfilePhoto(docType, blob, button) {
+      const compressed = await compressProfilePhoto(blob);
+      pendingProfilePhoto = { docType, mimeType: 'image/jpeg', data: await blobToBase64(compressed) };
+      const row = button.closest('.rounded-lg');
+      const status = row?.querySelector('[data-profile-doc-status]');
+      if (status) status.textContent = 'ถ่ายรูปใหม่แล้ว · พร้อมส่งตรวจ';
+      button.textContent = 'ถ่ายใหม่';
+    }
+    function hasNativeMobileCamera() {
+      return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
     $('profileDocuments').addEventListener('click', e => {
       const button = e.target.closest('[data-capture-profile-doc]');
       if (!button) return;
       const docType = button.dataset.captureProfileDoc;
+      if (hasNativeMobileCamera()) {
+        document.getElementById(`profileCamera-${docType}`)?.click();
+        return;
+      }
       const item = PROFILE_DOCS.find(doc => doc.type === docType);
       const facing = docType === 'selfie' ? 'user' : 'environment';
       openCamera(`ถ่าย${item?.label || 'รูป'}`, blob => {
-        compressProfilePhoto(blob).then(async compressed => {
-          pendingProfilePhoto = { docType, mimeType: 'image/jpeg', data: await blobToBase64(compressed) };
-          const row = button.closest('.rounded-lg');
-          const status = row?.querySelector('[data-profile-doc-status]');
-          if (status) status.textContent = 'ถ่ายรูปใหม่แล้ว · พร้อมส่งตรวจ';
-          button.textContent = 'ถ่ายใหม่';
-        }).catch(error => say(error.message));
+        setPendingProfilePhoto(docType, blob, button).catch(error => say(error.message));
       }, facing);
+    });
+    $('profileDocuments').addEventListener('change', e => {
+      const input = e.target.closest('[data-profile-camera]');
+      if (!input?.files?.[0]) return;
+      const button = $('profileDocuments').querySelector(`[data-capture-profile-doc="${input.dataset.profileCamera}"]`);
+      setPendingProfilePhoto(input.dataset.profileCamera, input.files[0], button).catch(error => say(error.message));
+      input.value = '';
     });
     $('driverProfileForm').addEventListener('submit', async e => {
       e.preventDefault();
