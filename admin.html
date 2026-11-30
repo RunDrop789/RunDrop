@@ -68,7 +68,7 @@
       const currentAccessToken = liff.getAccessToken();
       const response = await fetch(`/api/admin?action=${action}`, { method, headers: { 'Content-Type': 'application/json', 'x-line-id-token': currentIdToken || '', 'x-line-access-token': currentAccessToken || '' }, ...(data ? { body: JSON.stringify(data) } : {}) });
       const body = await response.json().catch(() => ({}));
-      if (response.status === 401) body.error = 'เซสชัน LINE หมดอายุแล้ว กรุณาปิดหน้านี้แล้วเปิด Admin จาก LINE อีกครั้ง';
+      if (response.status === 401) body.error = 'LINE ยังยืนยันบัญชีนี้ไม่ได้ กรุณาตรวจ scope openid และ profile ของ LIFF แล้วปิดหน้านี้ เปิดลิงก์ LIFF ใหม่';
       if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ');
       return body;
     } finally {
@@ -109,7 +109,7 @@
   $('accessForm').onsubmit = async event => { event.preventDefault(); try { const file = $('adminFace').files[0]; const data = await imageData(file); await api('request-access', 'POST', { name: $('adminName').value, phone: $('adminPhone').value, mimeType: file.type, data }); note('ส่งคำขอแล้ว กรุณารอผู้ดูแลหลักกด Accept ใน LINE'); await loadSession(); } catch (e) { note(e.message, true); } };
   $('checkAccess').onclick = () => loadSession().catch(e => note(e.message, true));
   $('refresh').onclick = () => loadDashboard().catch(e => note(e.message, true));
-  async function init() { try { await liff.init({ liffId: ADMIN_LIFF_ID }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } idToken = liff.getIDToken(); if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดผ่าน LINE'); window.RunDropPwa?.activate(idToken, 'admin'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
+  async function init() { try { await liff.init({ liffId: ADMIN_LIFF_ID }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } const context = liff.getContext(); if (context?.liffId && context.liffId !== ADMIN_LIFF_ID) throw new Error(`เปิด LIFF ID ไม่ตรงกับ Admin (ได้รับ ${context.liffId}) กรุณาเปิด https://liff.line.me/${ADMIN_LIFF_ID}`); if (liff.permission?.query) { const profile = await liff.permission.query('profile'); if (profile.state === 'unavailable') throw new Error(`LIFF ${ADMIN_LIFF_ID} ยังไม่ได้เปิด scope profile (openid อย่างเดียวไม่พอ) กรุณาเปิด profile ใน LINE Developers Console`); if (profile.state === 'prompt') throw new Error('บัญชี LINE นี้ยังไม่ได้อนุญาต scope profile ให้ไปที่ LINE > Settings > Account > Authorized apps > RunDrop > Unlink แล้วเปิดลิงก์ Admin ใหม่เพื่ออนุญาต'); } idToken = liff.getIDToken() || ''; if (!idToken && !liff.getAccessToken()) throw new Error('ไม่พบ LINE token กรุณาปิดหน้านี้แล้วเปิด Admin จาก LINE อีกครั้ง'); window.RunDropPwa?.activate(idToken, 'admin'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
   document.addEventListener('DOMContentLoaded', init);
 })();
 </script>
