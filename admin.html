@@ -37,6 +37,7 @@
   </main>
 <script>
 (() => {
+  const ADMIN_LIFF_ID = '2012603605-3gKVumYv';
   let idToken = '';
   const $ = id => document.getElementById(id);
   function note(text, error = false) { const el = $('notice'); el.textContent = text; el.className = `rounded-xl border p-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-800'}`; }
@@ -74,7 +75,7 @@
   $('accessForm').onsubmit = async event => { event.preventDefault(); try { const file = $('adminFace').files[0]; const data = await imageData(file); await api('request-access', 'POST', { name: $('adminName').value, phone: $('adminPhone').value, mimeType: file.type, data }); note('ส่งคำขอแล้ว กรุณารอผู้ดูแลหลักกด Accept ใน LINE'); await loadSession(); } catch (e) { note(e.message, true); } };
   $('checkAccess').onclick = () => loadSession().catch(e => note(e.message, true));
   $('refresh').onclick = () => loadDashboard().catch(e => note(e.message, true));
-  async function init() { try { await liff.init({ liffId: window.LIFF_ID_MAIN }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } idToken = liff.getIDToken(); if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดผ่าน LINE'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
+  async function init() { try { await liff.init({ liffId: ADMIN_LIFF_ID }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } idToken = liff.getIDToken(); if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดผ่าน LINE'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
   document.addEventListener('DOMContentLoaded', init);
 })();
 </script>
