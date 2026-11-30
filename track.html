@@ -16,6 +16,7 @@
   <script src="config.js"></script>
   <script src="line-session.js"></script>
   <script src="pwa.js"></script>
+  <script src="loading.js"></script>
   <style>
     @media (max-width: 767px) {
       input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -74,6 +75,7 @@
     <!-- แผนที่และแชท -->
     <div id="panel" class="hidden space-y-4">
       <div id="waiting" class="hidden rounded-2xl border border-blue-200 bg-blue-50 p-4 space-y-2 text-center">
+        <div class="flex items-center justify-center gap-3 py-1"><img src="/logo.jpg" alt="" class="rundrop-logo-spin h-12 w-12 rounded-full object-cover"><span class="text-sm font-bold text-blue-800">RunDrop กำลังเรียกรถให้คุณ</span></div>
         <p class="text-sm font-bold text-blue-700">กำลังรอคนขับรับงาน</p>
         <p class="text-xs text-gray-600">ระบบจะยกเลิกคำขอหากไม่มีคนขับรับภายใน <span id="countdown" class="font-bold text-blue-800">10:00</span></p>
         <p id="waitError" class="hidden text-xs text-red-600"></p>
@@ -157,15 +159,22 @@
         lineIdToken = liff.getIDToken() || lineIdToken;
       }
       if (lineIdToken) headers['x-line-id-token'] = lineIdToken;
-      const response = await fetch(url, { ...options, headers });
-      if (response.status === 401) {
-        const body = await response.clone().json().catch(() => ({}));
-        if (/token/i.test(body.error || '') && RunDropLineSession.reauthenticateOnce(trackTokenRetryKey)) {
-          throw new Error('กำลังเชื่อมต่อ LINE ใหม่...');
+      const isWrite = String(options.method || 'GET').toUpperCase() !== 'GET';
+      const loadingLabel = url.includes('type=messages') ? 'กำลังส่งข้อความ...' : 'กำลังบันทึกข้อมูล...';
+      const loadingToken = isWrite ? window.RunDropLoading?.show(loadingLabel) : null;
+      try {
+        const response = await fetch(url, { ...options, headers });
+        if (response.status === 401) {
+          const body = await response.clone().json().catch(() => ({}));
+          if (/token/i.test(body.error || '') && RunDropLineSession.reauthenticateOnce(trackTokenRetryKey)) {
+            throw new Error('กำลังเชื่อมต่อ LINE ใหม่...');
+          }
         }
+        if (response.ok) RunDropLineSession.markFresh(trackTokenRetryKey);
+        return response;
+      } finally {
+        window.RunDropLoading?.hide(loadingToken);
       }
-      if (response.ok) RunDropLineSession.markFresh(trackTokenRetryKey);
-      return response;
     }
 
     async function initLine() {

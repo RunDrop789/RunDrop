@@ -11,6 +11,7 @@
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script src="config.js"></script>
   <script src="pwa.js"></script>
+  <script src="loading.js"></script>
   <script src="location-name.js"></script>
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-800">
@@ -51,15 +52,30 @@
   function baht(satang) { return (Number(satang || 0) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 }) + ' บาท'; }
   function safe(value) { const el = document.createElement('span'); el.textContent = value ?? '-'; return el.innerHTML; }
   async function api(action, method = 'GET', data) {
-    const response = await fetch(`/api/admin?action=${action}`, { method, headers: { 'Content-Type': 'application/json', 'x-line-id-token': idToken }, ...(data ? { body: JSON.stringify(data) } : {}) });
-    const body = await response.json().catch(() => ({}));
-    if (response.status === 401 && sessionStorage.getItem('rundrop-admin-auth-retry') !== '1') {
-      sessionStorage.setItem('rundrop-admin-auth-retry', '1');
-      location.reload();
-      return new Promise(() => {});
+    const labels = {
+      'request-access': 'กำลังส่งคำขอเข้าใช้งาน...',
+      'delete-driver': 'กำลังย้าย Driver ลงถังขยะ...',
+      'restore-driver': 'กำลังกู้คืนข้อมูล Driver...',
+      'delete-order': 'กำลังย้ายงานลงถังขยะ...',
+      'restore-order': 'กำลังกู้คืนงาน...'
+    };
+    const shouldShowLoading = method !== 'GET' || action === 'dashboard';
+    const loadingToken = shouldShowLoading
+      ? window.RunDropLoading?.show(labels[action] || (action === 'dashboard' ? 'กำลังโหลดข้อมูล Admin...' : 'กำลังบันทึกข้อมูล...'))
+      : null;
+    try {
+      const response = await fetch(`/api/admin?action=${action}`, { method, headers: { 'Content-Type': 'application/json', 'x-line-id-token': idToken }, ...(data ? { body: JSON.stringify(data) } : {}) });
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && sessionStorage.getItem('rundrop-admin-auth-retry') !== '1') {
+        sessionStorage.setItem('rundrop-admin-auth-retry', '1');
+        location.reload();
+        return new Promise(() => {});
+      }
+      if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ');
+      return body;
+    } finally {
+      window.RunDropLoading?.hide(loadingToken);
     }
-    if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ');
-    return body;
   }
   function show(panel) { for (const id of ['requestPanel', 'pendingPanel', 'dashboard']) $(id).classList.toggle('hidden', id !== panel); $('refresh').classList.toggle('hidden', panel !== 'dashboard'); }
   async function loadSession() {

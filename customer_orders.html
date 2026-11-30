@@ -16,6 +16,7 @@
   <script src="config.js"></script>
   <script src="line-session.js"></script>
   <script src="pwa.js"></script>
+  <script src="loading.js"></script>
   <script src="location-name.js"></script>
   <style>
     @media (max-width: 767px) {
@@ -547,6 +548,7 @@
       const { lat, lng } = pickedLatLng;
       const preview = document.getElementById('mapPreviewText');
       preview.textContent = 'กำลังค้นหาชื่อสถานที่...';
+      const loadingToken = window.RunDropLoading?.show('กำลังบันทึกตำแหน่ง...');
 
       try {
         const text = await window.RunDropLocation.reverseGeocode(lat, lng);
@@ -568,6 +570,8 @@
       } catch (error) {
         console.error('reverse geocoding failed:', error);
         preview.textContent = 'ค้นหาชื่อสถานที่ไม่สำเร็จ กรุณาลองใหม่';
+      } finally {
+        window.RunDropLoading?.hide(loadingToken);
       }
     }
 
@@ -736,6 +740,7 @@
       }
       btn.disabled = true;
       btn.textContent = 'กำลังส่งข้อมูล...';
+      const loadingToken = window.RunDropLoading?.show('กำลังเรียกรถให้คุณ...');
 
       try {
         const res = await fetch('/api/orders', {
@@ -776,6 +781,7 @@
         console.error('submitBooking error:', err.message);
         alert(err.message || 'ไม่สามารถบันทึกการเรียกรถได้ กรุณาลองใหม่อีกครั้ง');
       } finally {
+        window.RunDropLoading?.hide(loadingToken);
         btn.disabled = false;
         btn.textContent = 'ยืนยันการเรียกรถ';
       }
@@ -797,7 +803,8 @@
 
     // ---------- เริ่มต้นหน้า ----------
     document.addEventListener('DOMContentLoaded', async () => {
-      const ratesPromise = loadRates();
+      const ratesLoadingToken = window.RunDropLoading?.show('กำลังโหลดประเภทรถ...');
+      const ratesPromise = loadRates().finally(() => window.RunDropLoading?.hide(ratesLoadingToken));
       setupPlaceSearch('pickup');
       setupPlaceSearch('dropoff');
       setupMapSearch();
@@ -805,12 +812,15 @@
       document.getElementById('customerPhotoInput').addEventListener('change', async event => {
         const file = event.target.files?.[0];
         if (!file) return;
+        const loadingToken = window.RunDropLoading?.show('กำลังเตรียมรูปสินค้า...');
         try {
           showCustomerPhoto(await compressCustomerPhoto(file));
         } catch (error) {
           event.target.value = '';
           showCustomerPhoto(null);
           alert(error.message || 'เตรียมรูปภาพไม่สำเร็จ');
+        } finally {
+          window.RunDropLoading?.hide(loadingToken);
         }
       });
       document.getElementById('removeCustomerPhoto').addEventListener('click', () => {

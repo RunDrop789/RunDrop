@@ -16,6 +16,7 @@
   <script src="config.js"></script>
   <script src="line-session.js"></script>
   <script src="pwa.js"></script>
+  <script src="loading.js"></script>
   <script src="location-name.js"></script>
   <style>
     @media (max-width: 767px) {
@@ -368,6 +369,19 @@
     async function api(path, opt = {}) {
       const currentToken = liff.getIDToken();
       if (currentToken) idToken = currentToken;
+      const action = new URL(path, location.origin).searchParams.get('action');
+      const loadingLabels = {
+        accept: 'กำลังรับงาน...',
+        payments: 'กำลังบันทึกข้อมูลการชำระเงิน...',
+        profile: 'กำลังบันทึกข้อมูล Driver...',
+        photo: 'กำลังบันทึกรูปหลักฐาน...',
+        'status-update': 'กำลังบันทึกสถานะงาน...',
+        cancel: 'กำลังยกเลิกงาน...',
+        online: 'กำลังบันทึกสถานะออนไลน์...',
+        messages: 'กำลังส่งข้อความ...'
+      };
+      const loadingToken = opt.method === 'POST' && loadingLabels[action]
+        ? window.RunDropLoading?.show(loadingLabels[action]) : null;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       try {
@@ -389,6 +403,7 @@
         throw err;
       } finally {
         clearTimeout(timeout);
+        window.RunDropLoading?.hide(loadingToken);
       }
     }
 
@@ -881,7 +896,10 @@
       const input = e.target.closest('[data-profile-camera]');
       if (!input?.files?.[0]) return;
       const button = $('profileDocuments').querySelector(`[data-capture-profile-doc="${input.dataset.profileCamera}"]`);
-      setPendingProfilePhoto(input.dataset.profileCamera, input.files[0], button).catch(error => say(error.message));
+      const loadingToken = window.RunDropLoading?.show('กำลังเตรียมรูปภาพ...');
+      setPendingProfilePhoto(input.dataset.profileCamera, input.files[0], button)
+        .catch(error => say(error.message))
+        .finally(() => window.RunDropLoading?.hide(loadingToken));
       input.value = '';
     });
     $('driverProfileForm').addEventListener('submit', async e => {
@@ -1140,6 +1158,7 @@
       pendingProofCapture = null;
       e.target.value = '';
       if (!file || !capture) return;
+      const loadingToken = window.RunDropLoading?.show('กำลังบีบอัดและบันทึกรูปหลักฐาน...');
       try {
         say('กำลังอัปโหลดหลักฐานรูปภาพ...');
         await uploadOrderPhoto(capture.orderId, capture.photoType, file);
@@ -1149,6 +1168,7 @@
         $('confirmModal').classList.add('flex');
         say('อัปโหลดรูปหลักฐานแล้ว กรุณายืนยันขั้นตอนงาน');
       } catch (err) { say(err.message); }
+      finally { window.RunDropLoading?.hide(loadingToken); }
     });
 
     $('activeList').addEventListener('click', e => {
@@ -1693,6 +1713,7 @@
 
     async function init() {
       setupDriverAlertSettings();
+      const loadingToken = window.RunDropLoading?.show('กำลังเข้าสู่ระบบและโหลดข้อมูล Driver...');
       try {
         say('กำลังเชื่อมต่อ LINE...');
         if (!LIFF_ID) throw new Error('ไม่พบ LIFF ID สำหรับหน้าคนขับ');
@@ -1739,6 +1760,8 @@
         pollTimer = setInterval(() => refresh().catch(err => say(err.message)), 5000);
       } catch (err) {
         say(err.message || 'ไม่สามารถเชื่อมต่อ LINE ได้');
+      } finally {
+        window.RunDropLoading?.hide(loadingToken);
       }
     }
 
