@@ -88,6 +88,19 @@
           <label class="block text-xs font-bold">เบอร์โทรศัพท์
             <input id="profilePhone" required inputmode="tel" class="mt-1 w-full rounded-lg border p-2 text-sm">
           </label>
+          <label class="block text-xs font-bold">ประเภทรถ
+            <select id="profileVehicleSelect" class="mt-1 w-full rounded-lg border bg-white p-2 text-sm">
+              <option value="Motorcycle">มอเตอร์ไซค์</option>
+              <option value="Sedan">รถเก๋ง</option>
+              <option value="Hatchback">รถแฮทช์แบ็ก</option>
+              <option value="SUV">รถ SUV</option>
+              <option value="Pickup">รถกระบะทั่วไป</option>
+              <option value="Box Pickup">กระบะตู้ทึบ</option>
+              <option value="Fence Pickup">กระบะคอก</option>
+              <option value="Box Truck">รถบรรทุกตู้ทึบ</option>
+            </select>
+            <span class="mt-1 block text-[10px] text-gray-500">เปลี่ยนประเภทรถต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน</span>
+          </label>
           <div>
             <p class="mb-2 text-xs font-bold">รูปและเอกสาร</p>
             <div id="profileDocuments" class="space-y-2"></div>
@@ -668,6 +681,8 @@
       $('profilePhone').value = state.profile.phone || '';
       $('profileVehicleType').textContent = state.profile.vehicleType || '-';
       $('profilePlateNumber').textContent = `ทะเบียน ${state.profile.plateNumber || '-'}`;
+      $('profileVehicleSelect').value = state.profile.vehicleType || 'Motorcycle';
+      $('profileVehicleSelect').dataset.original = state.profile.vehicleType || 'Motorcycle';
       const selfie = state.docs.find(entry => entry.type === 'selfie');
       $('profilePhoto').src = selfie?.url || '/logo.jpg';
       $('profileDocuments').innerHTML = PROFILE_DOCS.map(doc => {
@@ -690,7 +705,9 @@
         notice.textContent = state.reviewSetupError || 'ระบบส่งคำขอตรวจสอบยังไม่พร้อม';
         notice.className = 'rounded-lg bg-amber-50 p-3 text-xs text-amber-900';
       } else if (state.pendingReview) {
-        notice.textContent = 'ข้อมูลที่แก้ไขส่งให้แอดมินตรวจสอบทาง LINE แล้ว รอผลอนุมัติ';
+        notice.textContent = state.pendingReview.vehicle_type
+          ? `กำลังขอเปลี่ยนประเภทรถเป็น ${state.pendingReview.vehicle_type} รอแอดมินตรวจรูปรถและอนุมัติ`
+          : 'ข้อมูลที่แก้ไขส่งให้แอดมินตรวจสอบทาง LINE แล้ว รอผลอนุมัติ';
         notice.className = 'rounded-lg bg-amber-50 p-3 text-xs text-amber-900';
       } else if (state.lastReview) {
         notice.textContent = `คำขอก่อนหน้าไม่ผ่าน: ${state.lastReview.review_reason || 'กรุณาตรวจสอบข้อมูลและส่งใหม่'}`;
@@ -719,8 +736,13 @@
       try {
         const body = {
           name: $('profileName').value.trim(),
-          phone: $('profilePhone').value.replace(/\s/g, '')
+          phone: $('profilePhone').value.replace(/\s/g, ''),
+          vehicleType: $('profileVehicleSelect').value
         };
+        if (body.vehicleType !== $('profileVehicleSelect').dataset.original &&
+            (!fileInput || fileInput.dataset.profileDoc !== 'vehicle_photo')) {
+          throw new Error('เปลี่ยนประเภทรถต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน');
+        }
         if (fileInput) Object.assign(body, { docType: fileInput.dataset.profileDoc }, await fileAsBase64(fileInput.files[0]));
         const result = await api('/api/driver?action=profile', { method: 'POST', body: JSON.stringify(body) });
         const notice = $('profileReviewNotice');

@@ -352,7 +352,7 @@ async function handleDriverProfilePostback(event) {
     return true;
   }
   const { data: driver, error: driverError } = await supabase
-    .from('drivers').select('id, line_user_id').eq('id', change.driver_id).maybeSingle();
+    .from('drivers').select('id, line_user_id, name, phone, vehicle_type').eq('id', change.driver_id).maybeSingle();
   if (driverError || !driver) throw new Error(`Could not load profile change driver (${driverError?.code || 'not found'})`);
 
   if (action === 'driver_profile_reject') {
@@ -378,21 +378,38 @@ async function handleDriverProfilePostback(event) {
       .from('driver_documents').select('id, storage_path')
       .eq('driver_id', driver.id).eq('doc_type', change.doc_type);
     if (previousError) throw new Error(`Could not load previous driver document (${previousError.code || 'database error'})`);
-    previousDocuments = data || [];
-    const { error: insertDocumentError } = await supabase.from('driver_documents').insert([{
-      driver_id: driver.id, doc_type: change.doc_type, storage_path: change.storage_path
-    }]);
-    if (insertDocumentError) throw new Error(`Could not approve driver document (${insertDocumentError.code || 'database error'})`);
+    previousDocuments = (data || []).filter(document => document.storage_path !== change.storage_path);
   }
   const driverChanges = { name: change.name, phone: change.phone };
-  if (change.doc_type === 'selfie' && change.storage_path) driverChanges.selfie_path = change.storage_path;
+  if (change.vehicle_type) driverChanges.vehicle_type = change.vehicle_type;
+  if (change.doc_type && change.storage_path) {
+    const { data: alreadyInserted, error: stagedDocumentError } = await supabase.from('driver_documents')
+      .select('id').eq('driver_id', driver.id).eq('storage_path', change.storage_path).maybeSingle();
+    if (stagedDocumentError) {
+      throw new Error(`Could not check staged driver document (${stagedDocumentError.code || 'database error'})`);
+    }
+    if (!alreadyInserted) {
+      const { error: insertDocumentError } = await supabase.from('driver_documents').insert([{
+        driver_id: driver.id, doc_type: change.doc_type, storage_path: change.storage_path
+      }]);
+      if (insertDocumentError) {
+        throw new Error(`Could not approve driver document (${insertDocumentError.code || 'database error'})`);
+      }
+    }
+  }
   const { error: updateDriverError } = await supabase.from('drivers').update(driverChanges).eq('id', driver.id);
   if (updateDriverError) throw new Error(`Could not update driver profile (${updateDriverError.code || 'database error'})`);
-  const { error: approveError } = await supabase
+  const { data: approvedChange, error: approveError } = await supabase
     .from('driver_profile_change_requests')
     .update({ status: 'APPROVED', reviewed_at: new Date().toISOString(), review_reason: null })
-    .eq('id', requestId).eq('status', 'PENDING');
-  if (approveError) throw new Error(`Could not approve profile change (${approveError.code || 'database error'})`);
+    .eq('id', requestId).eq('status', 'PENDING')
+    .select('id').maybeSingle();
+  if (approveError || !approvedChange) {
+    await supabase.from('drivers').update({ name: driver.name, phone: driver.phone, vehicle_type: driver.vehicle_type }).eq('id', driver.id);
+    if (approveError) throw new Error(`Could not approve profile change (${approveError.code || 'database error'})`);
+    await reply(event.replyToken, 'คำขอนี้ถูกตรวจสอบไปแล้ว กรุณาโหลดคำขอใหม่');
+    return true;
+  }
   if (previousDocuments.length) {
     await supabase.storage.from('driver-docs').remove(previousDocuments.map(document => document.storage_path));
     await supabase.from('driver_documents').delete().in('id', previousDocuments.map(document => document.id));
@@ -764,7 +781,17 @@ export default async function handler(req, res) {
       if (adminUserId && event.source?.userId === adminUserId && event.type === 'postback' && await handleAdminAccessPostback(event, adminUserId)) continue;
       if (!adminUserId || event.source?.userId !== adminUserId) continue;
       if (event.type === 'postback') {
-        if (await handleDriverProfilePostback(event)) continue;
+        const profileAction = new URLSearchParams(event.postback?.data || '').get('action');
+        if (['driver_profile_approve', 'driver_profile_reject'].includes(profileAction)) {
+          try {
+            await handleDriverProfilePostback(event);
+          } catch (profileError) {
+            console.error('driver profile review action failed:', profileError.message);
+            try { await reply(event.replyToken, `ทำรายการไม่สำเร็จ: ${profileError.message.slice(0, 160)}`); }
+            catch (replyError) { console.error('could not reply with driver profile review error:', replyError.message); }
+          }
+          continue;
+        }
         await handlePostback(event, adminUserId);
       } else if (event.type === 'message' && event.message?.type === 'text') {
         const handledFeeAmount = await handleFeePaymentAmount(event, adminUserId);
