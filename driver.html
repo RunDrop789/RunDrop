@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#166534">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/driver-manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/logo.jpg">
   <title>RunDrop - หน้าคนขับ</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -11,6 +15,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="line-session.js"></script>
+  <script src="pwa.js"></script>
   <script src="location-name.js"></script>
   <style>
     @media (max-width: 767px) {
@@ -1320,6 +1325,7 @@
         linkedOrderId = liffOrderParams.orderId || linkedOrderId;
         if (!liff.isLoggedIn()) { liff.login(); return; }
         idToken = liff.getIDToken();
+        if (idToken) window.RunDropPwa?.activate(idToken, 'driver');
         if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดหน้านี้ผ่าน LINE อีกครั้ง');
         say('กำลังโหลดข้อมูลคนขับ...');
         const approved = await loadStatus();

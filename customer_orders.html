@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#166534">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/logo.jpg">
   <title>RunDrop - บริการเรียกรถ รับ-ส่งพัสดุ</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -11,6 +15,7 @@
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script src="config.js"></script>
   <script src="line-session.js"></script>
+  <script src="pwa.js"></script>
   <script src="location-name.js"></script>
   <style>
     @media (max-width: 767px) {
@@ -860,6 +865,7 @@
           return;
         }
         lineIdToken = liff.getIDToken();
+        if (lineIdToken) window.RunDropPwa?.activate(lineIdToken, 'customer');
         if (!lineIdToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดหน้านี้ผ่าน LINE อีกครั้ง');
         document.getElementById('bookBtn').disabled = false;
         if (bookingDraft) {

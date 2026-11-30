@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#166534">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/logo.jpg">
   <title>RunDrop - ติดตามงาน</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -11,6 +15,7 @@
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script src="config.js"></script>
   <script src="line-session.js"></script>
+  <script src="pwa.js"></script>
   <style>
     @media (max-width: 767px) {
       input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -164,6 +169,7 @@
         return false;
       }
       lineIdToken = liff.getIDToken();
+      if (lineIdToken) window.RunDropPwa?.activate(lineIdToken, 'customer');
       if (!lineIdToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดหน้านี้ผ่าน LINE อีกครั้ง');
       return true;
     }

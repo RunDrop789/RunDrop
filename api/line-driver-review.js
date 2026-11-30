@@ -7,6 +7,8 @@ import { totalOutstandingFeeSatang } from '../lib/driver/fee-policy.js';
 import { getDriverFeeLedger } from '../lib/driver/fee-ledger.js';
 import { parseFeePaymentAmountSatang } from '../lib/driver/fee-payment-amount.js';
 import { tierFor } from '../lib/tiers.js';
+import { sendWebPushToLineUser } from '../lib/webPush.js';
+import { notifyCustomerOrderStatus } from '../lib/orderPushNotifications.js';
 
 const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
 const REQUIRED_DOC_TYPES = ['id_card', 'driver_license', 'criminal_record', 'selfie'];
@@ -257,6 +259,8 @@ async function handleDriverAcceptPostback(event) {
     return true;
   }
 
+  try { await notifyCustomerOrderStatus(orderId, 'ACCEPTED'); }
+  catch (pushError) { console.error('customer accepted-order Web Push failed:', pushError.message); }
   await reply(event.replyToken, driverAcceptedMessage(acceptedOrder));
   return true;
 }
@@ -264,7 +268,7 @@ async function handleDriverAcceptPostback(event) {
 async function getPendingDriver(driverId) {
   const { data: driver, error } = await supabase
     .from('drivers')
-    .select('id, name, status')
+    .select('id, name, status, line_user_id')
     .eq('id', driverId)
     .maybeSingle();
   if (error) throw new Error(`Could not load driver review (${error.code || 'database error'})`);
@@ -305,6 +309,12 @@ async function handleApproval(event, adminUserId, driverId) {
   if (sessionDeleteError) {
     throw new Error(`Could not clear approval session (${sessionDeleteError.code || 'database error'})`);
   }
+  try {
+    await sendWebPushToLineUser(driver.line_user_id, 'driver', {
+      title: 'สมัครคนขับ RunDrop ผ่านแล้ว', body: 'เปิด RunDrop เพื่อเริ่มตั้งค่าบัญชีและรับงาน',
+      url: '/driver.html', tag: `driver-approved-${driverId}`
+    });
+  } catch (pushError) { console.error('driver approval Web Push failed:', pushError.message); }
   return reply(event.replyToken, `อนุมัติใบสมัครของ ${driver.name} แล้ว`);
 }
 
@@ -622,6 +632,17 @@ async function handleRejectionReason(event, adminUserId) {
     .select('id')
     .maybeSingle();
   if (updateError) throw new Error(`Could not reject driver (${updateError.code || 'database error'})`);
+  if (updated?.id) {
+    const { data: driver } = await supabase.from('drivers').select('line_user_id').eq('id', driverId).maybeSingle();
+    if (driver?.line_user_id) {
+      try {
+        await sendWebPushToLineUser(driver.line_user_id, 'driver', {
+          title: 'ผลการสมัครคนขับ RunDrop', body: 'ใบสมัครยังไม่ผ่าน กรุณาเปิด RunDrop เพื่อตรวจสอบรายละเอียด',
+          url: '/driver-register.html', tag: `driver-rejected-${driverId}`
+        });
+      } catch (pushError) { console.error('driver rejection Web Push failed:', pushError.message); }
+    }
+  }
 
   const { error: deleteError } = await supabase
     .from('driver_review_sessions')

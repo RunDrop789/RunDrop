@@ -2,10 +2,15 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#166534">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/admin-manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/logo.jpg">
   <title>RunDrop Admin</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script src="config.js"></script>
+  <script src="pwa.js"></script>
   <script src="location-name.js"></script>
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-800">
@@ -75,7 +80,7 @@
   $('accessForm').onsubmit = async event => { event.preventDefault(); try { const file = $('adminFace').files[0]; const data = await imageData(file); await api('request-access', 'POST', { name: $('adminName').value, phone: $('adminPhone').value, mimeType: file.type, data }); note('ส่งคำขอแล้ว กรุณารอผู้ดูแลหลักกด Accept ใน LINE'); await loadSession(); } catch (e) { note(e.message, true); } };
   $('checkAccess').onclick = () => loadSession().catch(e => note(e.message, true));
   $('refresh').onclick = () => loadDashboard().catch(e => note(e.message, true));
-  async function init() { try { await liff.init({ liffId: ADMIN_LIFF_ID }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } idToken = liff.getIDToken(); if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดผ่าน LINE'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
+  async function init() { try { await liff.init({ liffId: ADMIN_LIFF_ID }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } idToken = liff.getIDToken(); if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดผ่าน LINE'); window.RunDropPwa?.activate(idToken, 'admin'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
   document.addEventListener('DOMContentLoaded', init);
 })();
 </script>
