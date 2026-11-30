@@ -675,6 +675,7 @@
       { type: 'selfie', label: 'รูปถ่ายหน้า' },
       { type: 'vehicle_photo', label: 'รูปรถด้านท้ายเห็นทะเบียน' }
     ];
+    let pendingProfilePhoto = null;
     async function loadDriverProfile() {
       const state = await api('/api/driver?action=profile');
       $('profileName').value = state.profile.name || '';
@@ -690,11 +691,12 @@
         return `<div class="flex items-center gap-2 rounded-lg border p-2">
           <div class="min-w-0 flex-1">
             <p class="text-xs font-bold">${doc.label}</p>
-            <p class="text-[10px] text-gray-500">${item?.uploaded ? 'มีเอกสารแล้ว' : 'ยังไม่มีเอกสาร'}</p>
+            <p data-profile-doc-status class="text-[10px] text-gray-500">${item?.uploaded ? 'มีเอกสารแล้ว' : 'ยังไม่มีเอกสาร'}</p>
           </div>
           ${item?.uploaded && item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener" class="text-[11px] font-bold text-blue-700 underline">ดู</a>` : (item?.uploaded ? '<span class="text-[10px] text-gray-400">มีไฟล์แนบ</span>' : '')}
-          <input id="profileDoc-${doc.type}" data-profile-doc="${doc.type}" type="file" accept="image/jpeg,image/png,image/webp" class="hidden">
-          <label for="profileDoc-${doc.type}" class="cursor-pointer rounded-lg bg-gray-100 px-3 py-2 text-[11px] font-bold text-green-800">แก้ไข</label>
+          ${['selfie', 'vehicle_photo'].includes(doc.type)
+            ? `<button type="button" data-capture-profile-doc="${doc.type}" class="rounded-lg bg-gray-100 px-3 py-2 text-[11px] font-bold text-green-800">ถ่ายรูปใหม่</button>`
+            : '<span class="text-[10px] text-gray-400">แก้ไขไม่ได้</span>'}
         </div>`;
       }).join('');
 
@@ -721,18 +723,57 @@
       });
       $('profileSubmit').disabled = Boolean(state.pendingReview) || !state.reviewWorkflowReady;
     }
-    $('profileDocuments').addEventListener('change', e => {
-      const input = e.target.closest('[data-profile-doc]');
-      if (!input || !input.files?.length) return;
-      document.querySelectorAll('[data-profile-doc]').forEach(other => {
-        if (other !== input) other.value = '';
+    async function compressProfilePhoto(sourceBlob) {
+      const imageUrl = URL.createObjectURL(sourceBlob);
+      const image = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('เปิดรูปจากกล้องไม่สำเร็จ'));
+        img.src = imageUrl;
       });
+      URL.revokeObjectURL(imageUrl);
+      const maxBytes = 1.5 * 1024 * 1024;
+      for (const maxEdge of [1600, 1400, 1200, 1000, 850, 720]) {
+        const scale = Math.min(1, maxEdge / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(image.width * scale);
+        canvas.height = Math.round(image.height * scale);
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        for (const quality of [0.78, 0.68, 0.58, 0.48]) {
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+          if (blob && blob.size <= maxBytes) return blob;
+        }
+      }
+      throw new Error('บีบอัดรูปจากกล้องไม่สำเร็จ กรุณาถ่ายใหม่');
+    }
+    async function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(new Error('เตรียมรูปเพื่อส่งไม่สำเร็จ'));
+        reader.readAsDataURL(blob);
+      });
+    }
+    $('profileDocuments').addEventListener('click', e => {
+      const button = e.target.closest('[data-capture-profile-doc]');
+      if (!button) return;
+      const docType = button.dataset.captureProfileDoc;
+      const item = PROFILE_DOCS.find(doc => doc.type === docType);
+      const facing = docType === 'selfie' ? 'user' : 'environment';
+      openCamera(`ถ่าย${item?.label || 'รูป'}`, blob => {
+        compressProfilePhoto(blob).then(async compressed => {
+          pendingProfilePhoto = { docType, mimeType: 'image/jpeg', data: await blobToBase64(compressed) };
+          const row = button.closest('.rounded-lg');
+          const status = row?.querySelector('[data-profile-doc-status]');
+          if (status) status.textContent = 'ถ่ายรูปใหม่แล้ว · พร้อมส่งตรวจ';
+          button.textContent = 'ถ่ายใหม่';
+        }).catch(error => say(error.message));
+      }, facing);
     });
     $('driverProfileForm').addEventListener('submit', async e => {
       e.preventDefault();
       const button = $('profileSubmit');
       button.disabled = true;
-      const fileInput = [...document.querySelectorAll('[data-profile-doc]')].find(input => input.files?.length);
       try {
         const body = {
           name: $('profileName').value.trim(),
@@ -740,14 +781,15 @@
           vehicleType: $('profileVehicleSelect').value
         };
         if (body.vehicleType !== $('profileVehicleSelect').dataset.original &&
-            (!fileInput || fileInput.dataset.profileDoc !== 'vehicle_photo')) {
+            (!pendingProfilePhoto || pendingProfilePhoto.docType !== 'vehicle_photo')) {
           throw new Error('เปลี่ยนประเภทรถต้องแนบรูปรถด้านท้ายที่เห็นทะเบียน');
         }
-        if (fileInput) Object.assign(body, { docType: fileInput.dataset.profileDoc }, await fileAsBase64(fileInput.files[0]));
+        if (pendingProfilePhoto) Object.assign(body, pendingProfilePhoto);
         const result = await api('/api/driver?action=profile', { method: 'POST', body: JSON.stringify(body) });
         const notice = $('profileReviewNotice');
         notice.textContent = result.warning || result.message || 'ส่งคำขอให้แอดมินตรวจสอบแล้ว';
         notice.className = `rounded-lg p-3 text-xs ${result.warning ? 'bg-amber-50 text-amber-900' : 'bg-green-50 text-green-800'}`;
+        pendingProfilePhoto = null;
         await loadDriverProfile();
       } catch (error) {
         say(error.message);
@@ -917,7 +959,7 @@
     }
 
     // ---------- ถ่ายรูปด้วยกล้องสดเท่านั้น ----------
-    async function openCamera(title, onCapture) {
+    async function openCamera(title, onCapture, facingMode = 'environment') {
       camCallback = onCapture;
       $('cameraTitle').textContent = title;
       $('cameraBox').classList.remove('hidden');
@@ -925,8 +967,8 @@
       document.body.classList.add('overflow-hidden');
       try {
         camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { exact: 'environment' } }, audio: false
-        }).catch(() => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }));
+          video: { facingMode: { exact: facingMode } }, audio: false
+        }).catch(() => navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false }));
         $('camVideo').srcObject = camStream;
       } catch (e) {
         say('ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตการใช้กล้อง');
