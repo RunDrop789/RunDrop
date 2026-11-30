@@ -231,18 +231,44 @@
       card.classList.add('ring-2', 'ring-green-500');
       setTimeout(() => card.classList.remove('ring-2', 'ring-green-500'), 5000);
     }
+    async function promptLinkedOrderAcceptance(orders) {
+      if (!linkedOrderId || linkedOrderPrompted) return;
+      const order = orders.find(item => Number(item.id) === Number(linkedOrderId));
+      if (!order) return;
+      linkedOrderPrompted = true;
+      if (!window.confirm(`ยืนยันรับงาน ${order.tracking_code || ''}?`)) {
+        linkedOrderId = null;
+        return;
+      }
+      try {
+        const result = await api('/api/driver?action=accept', {
+          method: 'POST', body: JSON.stringify({ orderId: Number(order.id) })
+        });
+        linkedOrderId = null;
+        say(`รับงาน ${result.order?.tracking_code || order.tracking_code || ''} แล้ว`);
+        await refresh();
+      } catch (error) {
+        linkedOrderPrompted = false;
+        say(error.message);
+      }
+    }
     const initialLiffOrderParams = getLiffOrderParams();
     let linkedOrderId = initialLiffOrderParams.orderId;
 
     let idToken = null, activeOrders = [], history = [], gran = 'day', selectedKey = null;
     let paymentState = null, lastPaymentsRefresh = 0;
     let activeTab = 'accept';
-    let linkedOrderFocused = false;
+    let linkedOrderFocused = false, linkedOrderPrompted = false;
     let renderedActiveSignature = null, refreshInProgress = false, refreshQueued = false;
     let pendingAction = null, pendingCancelOrderId = null, camStream = null, camCallback = null;
     let pollTimer = null, rt = null, rtClient = null, realtimeTimer = null, realtimeRetryTimer = null;
     const maps = {};        // orderId -> { map, layer, reqId }
     const chatTimers = {};  // orderId -> interval id
+    const chatCursors = {};
+    const chatInitialized = {};
+    const chatRenderedIds = {};
+    const chatLoading = {};
+    const CHAT_POLL_MS = 1000;
     const seenOrderIds = new Set();
     let audioCtx = null, pendingNotificationSound = false;
 
@@ -654,7 +680,15 @@
           delete maps[id];
         }
       });
-      Object.keys(chatTimers).forEach(id => { if (!ids.has(Number(id))) { clearInterval(chatTimers[id]); delete chatTimers[id]; } });
+      Object.keys(chatTimers).forEach(id => {
+        if (ids.has(Number(id))) return;
+        clearInterval(chatTimers[id]);
+        delete chatTimers[id];
+        delete chatCursors[id];
+        delete chatInitialized[id];
+        delete chatRenderedIds[id];
+        delete chatLoading[id];
+      });
 
       const signature = JSON.stringify(activeOrders);
       if (signature === renderedActiveSignature) return;
@@ -912,21 +946,57 @@
 
     // ---------- แชท (หลายงานพร้อมกัน) ----------
     function startChat(orderId) {
-      if (chatTimers[orderId]) return;
-      loadChat(orderId);
-      chatTimers[orderId] = setInterval(() => loadChat(orderId), 5000);
+      const box = document.getElementById('chat-' + orderId);
+      if (!box) return;
+      if (!chatInitialized[orderId] || !box.hasChildNodes()) {
+        chatCursors[orderId] = 0;
+        chatInitialized[orderId] = false;
+        chatRenderedIds[orderId] = new Set();
+      }
+      loadChat(orderId).catch(error => say(error.message));
+      if (!chatTimers[orderId]) {
+        chatTimers[orderId] = setInterval(
+          () => loadChat(orderId).catch(error => console.error('driver chat refresh failed:', error)),
+          CHAT_POLL_MS
+        );
+      }
+    }
+
+    function appendChatMessage(orderId, message) {
+      const box = document.getElementById('chat-' + orderId);
+      if (!box || !message || chatRenderedIds[orderId].has(String(message.id))) return;
+      box.querySelector('[data-chat-empty]')?.remove();
+      const row = document.createElement('div');
+      row.className = `flex ${message.sender === 'driver' ? 'justify-end' : 'justify-start'}`;
+      row.innerHTML = `<span class="max-w-[75%] px-2 py-1 rounded-lg text-xs ${message.sender === 'driver' ? 'bg-green-600 text-white' : 'bg-white border'}">${esc(message.body)}</span>`;
+      box.appendChild(row);
+      chatRenderedIds[orderId].add(String(message.id));
+      box.scrollTop = box.scrollHeight;
     }
 
     async function loadChat(orderId) {
       const box = document.getElementById('chat-' + orderId);
-      if (!box) return;
-      const { messages } = await api('/api/driver?action=messages&orderId=' + orderId);
-      box.innerHTML = messages.length
-        ? messages.map(m => `<div class="flex ${m.sender === 'driver' ? 'justify-end' : 'justify-start'}">
-            <span class="max-w-[75%] px-2 py-1 rounded-lg text-xs ${m.sender === 'driver' ? 'bg-green-600 text-white' : 'bg-white border'}">${esc(m.body)}</span>
-          </div>`).join('')
-        : '<p class="text-[11px] text-gray-400 text-center">ยังไม่มีข้อความ</p>';
-      box.scrollTop = box.scrollHeight;
+      if (!box || chatLoading[orderId]) return;
+      chatLoading[orderId] = true;
+      try {
+        const after = chatInitialized[orderId] ? `&after=${chatCursors[orderId] || 0}` : '';
+        const { messages } = await api(`/api/driver?action=messages&orderId=${orderId}${after}`);
+        if (!box.isConnected) return;
+        if (!chatInitialized[orderId]) {
+          box.innerHTML = '';
+          chatInitialized[orderId] = true;
+          chatCursors[orderId] = 0;
+        }
+        messages.forEach(message => {
+          chatCursors[orderId] = Math.max(chatCursors[orderId], Number(message.id) || 0);
+          appendChatMessage(orderId, message);
+        });
+        if (!box.childElementCount) {
+          box.innerHTML = '<p data-chat-empty class="text-[11px] text-gray-400 text-center">ยังไม่มีข้อความ</p>';
+        }
+      } finally {
+        chatLoading[orderId] = false;
+      }
     }
 
     $('activeList').addEventListener('submit', async e => {
@@ -937,11 +1007,26 @@
       const input = form.querySelector('input');
       const body = input.value.trim();
       if (!body) return;
+      const box = document.getElementById('chat-' + orderId);
+      const pendingRow = document.createElement('div');
+      pendingRow.className = 'flex justify-end';
+      const pendingBubble = document.createElement('span');
+      pendingBubble.className = 'max-w-[75%] px-2 py-1 rounded-lg text-xs bg-green-600 text-white opacity-70';
+      pendingBubble.textContent = body;
+      pendingRow.appendChild(pendingBubble);
+      box?.querySelector('[data-chat-empty]')?.remove();
+      box?.appendChild(pendingRow);
+      if (box) box.scrollTop = box.scrollHeight;
+      input.value = '';
       try {
-        await api('/api/driver?action=messages', { method: 'POST', body: JSON.stringify({ orderId, body }) });
-        input.value = '';
-        loadChat(orderId);
-      } catch (err) { say(err.message); }
+        const result = await api('/api/driver?action=messages', { method: 'POST', body: JSON.stringify({ orderId, body }) });
+        pendingRow.remove();
+        appendChatMessage(orderId, result.message);
+      } catch (err) {
+        pendingRow.remove();
+        if (!input.value) input.value = body;
+        say(err.message);
+      }
     });
 
     // ---------- สถิติ ----------
@@ -1167,8 +1252,6 @@
             </div>
             <p class="text-xs">รับ: <span data-location-order="${o.id}" data-location-kind="pickup">${locationLabel(o.pickup_place)}</span></p>
             <p class="text-xs">ส่ง: <span data-location-order="${o.id}" data-location-kind="dropoff">${locationLabel(o.destination)}</span></p>
-            <p class="text-xs">ผู้ส่ง: ${esc(o.pickup_contact_name || '-')} · ${phoneLink(o.pickup_contact_phone)}</p>
-            <p class="text-xs">ผู้รับ: ${esc(o.dropoff_contact_name || '-')} · ${phoneLink(o.dropoff_contact_phone)}</p>
             <p class="text-[11px] text-gray-600 font-bold">${o.to_pickup_km != null ? `ห่างคุณ ${esc(o.to_pickup_km)} กม. · ` : ''}รับไปส่ง ${esc(o.distance_km)} กม.</p>
             ${o.customer_note ? `<p class="text-[11px] text-gray-500">หมายเหตุ: ${esc(o.customer_note)}</p>` : ''}
             <div class="swipe-track relative h-10 mt-2 rounded-full bg-green-100 overflow-hidden select-none" data-id="${o.id}">
@@ -1183,6 +1266,7 @@
       });
       bindSwipes();
       focusLinkedOrderCard();
+      await promptLinkedOrderAcceptance(orders);
     }
 
     // ---------- พร้อมรับงาน ----------

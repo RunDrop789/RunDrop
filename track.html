@@ -118,6 +118,7 @@
     const code = params.get('code') || '';
     const WAIT_MS = 10 * 60 * 1000;
     const POLL_MS = 5000;
+    const CHAT_POLL_MS = 1000;
     const STATUS_TH = {
       NEW: 'กำลังเรียกรถ',
       ACCEPTED: 'คนขับรับงานแล้ว กำลังไปรับสินค้า',
@@ -132,9 +133,10 @@
     let accountHistoryExpanded = false;
     let accountHistoryRequestId = 0;
     const trackTokenRetryKey = 'rundrop_track_token_retry';
-    let map = null, driverMarker = null, routeLayer = null, pollTimer = null, waitTimer = null;
+    let map = null, driverMarker = null, routeLayer = null, pollTimer = null, chatPollTimer = null, waitTimer = null;
     let mapHasInitialView = false;
-    let routeReqId = 0, lastMsgCount = -1, unreadCount = 0;
+    let routeReqId = 0, unreadCount = 0, chatCursor = 0, chatInitialized = false, chatLoading = false;
+    const renderedMessageIds = new Set();
 
     const $ = id => document.getElementById(id);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -404,35 +406,66 @@
 
     // ---------- แชท ----------
     async function loadChat() {
-      const res = await trackFetch(`/api/track?type=messages&code=${encodeURIComponent(code)}&phone=${encodeURIComponent(phone)}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'โหลดแชทไม่สำเร็จ');
-      const { messages = [] } = body;
+      if (chatLoading) return;
+      chatLoading = true;
+      try {
+        const after = chatInitialized ? `&after=${chatCursor}` : '';
+        const res = await trackFetch(`/api/track?type=messages&code=${encodeURIComponent(code)}&phone=${encodeURIComponent(phone)}${after}`);
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error || 'โหลดแชทไม่สำเร็จ');
+        const { messages = [] } = body;
+        const isInitialLoad = !chatInitialized;
+        if (isInitialLoad) {
+          $('chatBox').innerHTML = '';
+          chatInitialized = true;
+        }
 
-      // แจ้งเตือนเมื่อมีข้อความใหม่จากคนขับ
-      if (lastMsgCount >= 0 && messages.length > lastMsgCount) {
-        const fresh = messages.slice(lastMsgCount);
-        if (fresh.some(m => m.sender === 'driver')) {
+        const fresh = messages.filter(message => !renderedMessageIds.has(String(message.id)));
+        if (!isInitialLoad && fresh.some(message => message.sender === 'driver')) {
           if (document.hidden || !document.hasFocus()) {
             unreadCount++;
             document.title = `(${unreadCount}) ${BASE_TITLE}`;
           }
           beep();
         }
-      }
-      lastMsgCount = messages.length;
 
-      $('chatBox').innerHTML = messages.map(m => `
-        <div class="flex ${m.sender === 'customer' ? 'justify-end' : 'justify-start'}">
-          <span class="max-w-[75%] px-2 py-1 rounded-lg text-xs ${m.sender === 'customer' ? 'bg-green-600 text-white' : 'bg-white border'}">${esc(m.body)}</span>
-        </div>`).join('');
-      $('chatBox').scrollTop = $('chatBox').scrollHeight;
+        if (fresh.length) $('chatBox').querySelector('[data-chat-empty]')?.remove();
+        fresh.forEach(message => {
+          const row = document.createElement('div');
+          row.className = `flex ${message.sender === 'customer' ? 'justify-end' : 'justify-start'}`;
+          row.innerHTML = `<span class="max-w-[75%] px-2 py-1 rounded-lg text-xs ${message.sender === 'customer' ? 'bg-green-600 text-white' : 'bg-white border'}">${esc(message.body)}</span>`;
+          $('chatBox').appendChild(row);
+          renderedMessageIds.add(String(message.id));
+        });
+        messages.forEach(message => {
+          chatCursor = Math.max(chatCursor, Number(message.id) || 0);
+        });
+        if (!$('chatBox').childElementCount) {
+          $('chatBox').innerHTML = '<p data-chat-empty class="text-[11px] text-gray-400 text-center">ยังไม่มีข้อความ</p>';
+        }
+        $('chatBox').scrollTop = $('chatBox').scrollHeight;
+      } finally {
+        chatLoading = false;
+      }
     }
 
     $('chatForm').addEventListener('submit', async e => {
       e.preventDefault();
       const body = $('chatInput').value.trim();
       if (!body) return;
+      const pendingId = `pending-${Date.now()}`;
+      $('chatBox').querySelector('[data-chat-empty]')?.remove();
+      const pendingRow = document.createElement('div');
+      pendingRow.dataset.chatPending = pendingId;
+      pendingRow.className = 'flex justify-end';
+      const pendingBubble = document.createElement('span');
+      pendingBubble.className = 'max-w-[75%] px-2 py-1 rounded-lg text-xs bg-green-600 text-white opacity-70';
+      pendingBubble.textContent = body;
+      pendingRow.appendChild(pendingBubble);
+      $('chatBox').appendChild(pendingRow);
+      $('chatBox').scrollTop = $('chatBox').scrollHeight;
+      $('chatInput').value = '';
+      $('msg').textContent = '';
       try {
         const res = await trackFetch('/api/track?type=messages', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -442,27 +475,42 @@
           const result = await res.json().catch(() => ({}));
           throw new Error(result.error || 'ส่งข้อความไม่สำเร็จ');
         }
+        const result = await res.json();
+        pendingRow.remove();
+        const sentMessage = result.message;
+        if (sentMessage && !renderedMessageIds.has(String(sentMessage.id))) {
+          $('chatBox').querySelector('[data-chat-empty]')?.remove();
+          const row = document.createElement('div');
+          row.className = 'flex justify-end';
+          row.innerHTML = `<span class="max-w-[75%] px-2 py-1 rounded-lg text-xs bg-green-600 text-white">${esc(sentMessage.body)}</span>`;
+          $('chatBox').appendChild(row);
+          renderedMessageIds.add(String(sentMessage.id));
+          $('chatBox').scrollTop = $('chatBox').scrollHeight;
+        }
       } catch (err) {
+        pendingRow.remove();
+        if (!$('chatInput').value) $('chatInput').value = body;
         $('msg').textContent = err.message || 'ส่งข้อความไม่สำเร็จ';
         return;
       }
-      $('chatInput').value = '';
-      $('msg').textContent = '';
-      loadChat().catch(err => {
-        $('msg').textContent = `ส่งข้อความแล้ว แต่โหลดแชทไม่สำเร็จ: ${err.message}`;
-      });
     });
 
     // ---------- เริ่มดูสถานะ (หลังยืนยันเบอร์) ----------
     function startTracking() {
       clearInterval(pollTimer);
-      pollTimer = setInterval(() => { load().catch(() => {}); loadChat().catch(() => {}); }, POLL_MS);
-      loadChat();
+      clearInterval(chatPollTimer);
+      pollTimer = setInterval(() => { load().catch(() => {}); }, POLL_MS);
+      chatPollTimer = setInterval(() => {
+        loadChat().catch(error => console.error('customer chat refresh failed:', error));
+      }, CHAT_POLL_MS);
+      loadChat().catch(error => console.error('customer chat load failed:', error));
     }
 
     function stopTracking() {
       clearInterval(pollTimer);
       pollTimer = null;
+      clearInterval(chatPollTimer);
+      chatPollTimer = null;
     }
 
     $('verifyBtn').addEventListener('click', async () => {

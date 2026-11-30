@@ -174,23 +174,38 @@ async function handleMessages(req, res, src) {
   if (!o || !(await canAccessOrder(req, o, phone))) return res.status(404).json({ error: 'ไม่พบงาน หรือไม่มีสิทธิ์ดูงานนี้' });
 
   if (req.method === 'GET') {
-    const { data, error } = await supabase
+    const afterValue = src.after;
+    let after = null;
+    if (afterValue != null) {
+      const parsed = Number(afterValue);
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        return res.status(400).json({ error: 'รหัสข้อความไม่ถูกต้อง' });
+      }
+      after = parsed;
+    }
+
+    let query = supabase
       .from('order_messages')
       .select('id, sender, body, created_at')
-      .eq('order_id', o.id)
-      .order('id', { ascending: true })
-      .limit(200);
+      .eq('order_id', o.id);
+    query = after == null
+      ? query.order('id', { ascending: false }).limit(200)
+      : query.gt('id', after).order('id', { ascending: true }).limit(200);
+    const { data, error } = await query;
     if (error) return res.status(500).json({ error: 'db error' });
-    return res.json({ messages: data || [] });
+    const messages = data || [];
+    return res.json({ messages: after == null ? messages.reverse() : messages });
   }
 
   const body = String(src.body || '').trim().slice(0, 300);
   if (!body) return res.status(400).json({ error: 'ข้อความว่าง' });
-  const { error } = await supabase
+  const { data: message, error } = await supabase
     .from('order_messages')
-    .insert([{ order_id: o.id, sender: 'customer', body }]);
+    .insert([{ order_id: o.id, sender: 'customer', body }])
+    .select('id, sender, body, created_at')
+    .single();
   if (error) return res.status(500).json({ error: 'db error' });
-  return res.json({ ok: true });
+  return res.json({ ok: true, message });
 }
 
 export default async function handler(req, res) {
