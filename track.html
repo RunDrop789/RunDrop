@@ -86,6 +86,10 @@
         </div>
       </div>
       <div id="map" class="h-64 rounded-2xl border"></div>
+      <div id="proofPhotos" class="hidden rounded-2xl bg-white p-4 shadow space-y-3">
+        <h3 class="text-sm font-bold text-green-900">หลักฐานรับ–ส่งสินค้า</h3>
+        <div id="proofPhotoList" class="grid grid-cols-2 gap-3"></div>
+      </div>
       <div class="bg-white rounded-2xl shadow p-4 space-y-2">
         <h3 class="text-xs font-bold">แชทกับคนขับ</h3>
         <div id="chatBox" class="h-40 overflow-y-auto border rounded-lg p-2 space-y-1 bg-gray-50"></div>
@@ -274,6 +278,7 @@
       $('gpsTime').textContent = d.driver?.updatedAt
         ? 'ตำแหน่งล่าสุด: ' + new Date(d.driver.updatedAt).toLocaleTimeString('th-TH') : '';
       drawMap(d);
+      renderProofPhotos(d.proofPhotos);
       return d;
     }
 
@@ -354,6 +359,22 @@
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !$('cancelModal').classList.contains('hidden')) closeCancelModal();
     });
+
+    function renderProofPhotos(photos) {
+      const entries = [
+        ['pickup', 'หลักฐานรับสินค้า'],
+        ['dropoff', 'หลักฐานส่งสินค้า']
+      ].filter(([key]) => photos?.[key]);
+      const section = $('proofPhotos');
+      $('proofPhotoList').innerHTML = entries.map(([key, label]) => {
+        const url = esc(photos[key]);
+        return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="block space-y-1">
+          <img src="${url}" alt="${label}" loading="lazy" class="aspect-square w-full rounded-lg bg-gray-100 object-cover">
+          <span class="text-xs font-bold text-green-800">${label}</span>
+        </a>`;
+      }).join('');
+      section.classList.toggle('hidden', entries.length === 0);
+    }
 
     function drawMap(d) {
       if (!map) {

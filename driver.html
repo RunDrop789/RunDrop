@@ -72,9 +72,32 @@
       </nav>
 
       <section id="profilePanel" class="driver-panel hidden rounded-2xl bg-white p-4 shadow space-y-4">
-        <div>
-          <h2 class="font-bold text-green-900">ข้อมูล Driver</h2>
-          <p class="text-[11px] text-gray-500">แก้ไขข้อมูลแล้วส่งให้แอดมินตรวจสอบก่อนนำไปใช้</p>
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-green-900">ข้อมูล Driver</h2>
+            <p class="text-[11px] text-gray-500">แก้ไขข้อมูลแล้วส่งให้แอดมินตรวจสอบก่อนนำไปใช้</p>
+          </div>
+          <button id="driverSettingsToggle" type="button" aria-expanded="false" class="shrink-0 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-800">ตั้งค่า</button>
+        </div>
+        <div id="driverSettings" class="hidden rounded-xl border border-green-100 bg-green-50 p-3 space-y-3">
+          <p class="text-sm font-bold text-green-900">ตั้งค่าเสียงแจ้งเตือนงานใหม่</p>
+          <label class="block text-xs font-bold">เสียงแจ้งเตือน
+            <select id="notificationSoundSelect" class="mt-1 w-full rounded-lg border bg-white p-2 text-sm">
+              <option value="rundrop_arrival">RunDrop: รถมาถึง</option>
+              <option value="rundrop_dispatch">RunDrop: เรียกงาน</option>
+              <option value="chime">เสียงกระดิ่ง</option>
+              <option value="double">เสียงคู่</option>
+              <option value="bright">เสียงใส</option>
+              <option value="bell">เสียงระฆัง</option>
+              <option value="pulse">เสียงพัลส์</option>
+              <option value="ascending">เสียงไล่ระดับ</option>
+              <option value="low">เสียงทุ้ม</option>
+              <option value="classic">เสียงมาตรฐาน</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2 text-xs font-bold"><input id="notificationVibration" type="checkbox" class="h-4 w-4 accent-green-700"> สั่นเมื่อมีงานใหม่</label>
+          <button id="testNotificationSound" type="button" class="rounded-lg bg-white px-3 py-2 text-xs font-bold text-green-800 shadow-sm">ทดลองเสียง</button>
+          <p class="text-[10px] text-gray-500">บันทึกการตั้งค่าไว้ในอุปกรณ์นี้</p>
         </div>
         <p id="profileReviewNotice" class="hidden rounded-lg p-3 text-xs"></p>
         <form id="driverProfileForm" class="space-y-3">
@@ -392,15 +415,79 @@
 
     document.addEventListener('pointerdown', unlockAudio);
 
+    const ALERT_SOUNDS = {
+      rundrop_arrival: { notes: [660, 880, 1100], wave: 'triangle', gap: 0.11 },
+      rundrop_dispatch: { notes: [740, 988, 740, 1175], wave: 'square', gap: 0.09 },
+      chime: { notes: [880, 1175], wave: 'sine', gap: 0.16 },
+      double: { notes: [740, 740], wave: 'sine', gap: 0.12 },
+      bright: { notes: [1047, 1319], wave: 'triangle', gap: 0.14 },
+      bell: { notes: [784, 988, 1175], wave: 'sine', gap: 0.13 },
+      pulse: { notes: [620, 620, 880], wave: 'square', gap: 0.1 },
+      ascending: { notes: [523, 659, 784, 1047], wave: 'triangle', gap: 0.1 },
+      low: { notes: [440, 554], wave: 'sine', gap: 0.18 },
+      classic: { notes: [880, 660, 880], wave: 'square', gap: 0.12 }
+    };
+    const ALERT_SETTINGS_KEY = 'rundrop.driver.alert-settings.v1';
+    function getAlertSettings() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(ALERT_SETTINGS_KEY) || '{}');
+        return {
+          sound: ALERT_SOUNDS[saved.sound] ? saved.sound : 'rundrop_arrival',
+          vibration: saved.vibration === true
+        };
+      } catch { return { sound: 'rundrop_arrival', vibration: false }; }
+    }
+    function saveAlertSettings() {
+      const settings = {
+        sound: $('notificationSoundSelect').value,
+        vibration: $('notificationVibration').checked
+      };
+      try { localStorage.setItem(ALERT_SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+      return settings;
+    }
     function playNotificationTone() {
-      const oscillator = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      oscillator.frequency.value = 880;
-      gain.gain.value = 0.15;
-      oscillator.connect(gain);
-      gain.connect(audioCtx.destination);
-      oscillator.start();
-      oscillator.stop(audioCtx.currentTime + 0.4);
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const settings = getAlertSettings();
+      const pattern = ALERT_SOUNDS[settings.sound];
+      const startAt = audioCtx.currentTime + 0.02;
+      pattern.notes.forEach((frequency, index) => {
+        const start = startAt + index * pattern.gap;
+        const oscillator = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        oscillator.type = pattern.wave;
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.12, start + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+        oscillator.connect(gain);
+        gain.connect(audioCtx.destination);
+        oscillator.start(start);
+        oscillator.stop(start + 0.17);
+      });
+    }
+
+    function setupDriverAlertSettings() {
+      const toggle = $('driverSettingsToggle');
+      const panel = $('driverSettings');
+      const soundSelect = $('notificationSoundSelect');
+      const vibration = $('notificationVibration');
+      const saved = getAlertSettings();
+      soundSelect.value = saved.sound;
+      vibration.checked = saved.vibration;
+      toggle.addEventListener('click', () => {
+        const open = panel.classList.toggle('hidden') === false;
+        toggle.setAttribute('aria-expanded', String(open));
+      });
+      soundSelect.addEventListener('change', saveAlertSettings);
+      vibration.addEventListener('change', saveAlertSettings);
+      $('testNotificationSound').addEventListener('click', async () => {
+        saveAlertSettings();
+        unlockAudio();
+        try {
+          if (audioCtx?.state !== 'running') await audioCtx?.resume();
+          playNotificationTone();
+        } catch (error) { console.error('notification sound preview failed:', error); }
+      });
     }
 
     function beep() {
@@ -431,6 +518,8 @@
       orders.forEach(o => seenOrderIds.add(o.id));
       if (fresh.length) {
         beep();
+        const settings = getAlertSettings();
+        if (settings.vibration && typeof navigator.vibrate === 'function') navigator.vibrate([180, 90, 180]);
         document.title = `(${fresh.length}) RunDrop - หน้าคนขับ`;
       }
     }
@@ -1593,6 +1682,7 @@
     }
 
     async function init() {
+      setupDriverAlertSettings();
       try {
         say('กำลังเชื่อมต่อ LINE...');
         if (!LIFF_ID) throw new Error('ไม่พบ LIFF ID สำหรับหน้าคนขับ');

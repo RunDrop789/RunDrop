@@ -150,6 +150,26 @@ async function handleStatus(req, res, src) {
     }
   }
 
+  let proofPhotos = { pickup: null, dropoff: null };
+  const { data: photos, error: photosError } = await supabase
+    .from('order_photos')
+    .select('id, photo_type, storage_path')
+    .eq('order_id', o.id)
+    .in('photo_type', ['PICKUP', 'DROPOFF'])
+    .order('id', { ascending: false })
+    .limit(20);
+  if (photosError) {
+    console.error('track proof photo lookup error:', photosError.code);
+  } else {
+    for (const photo of photos || []) {
+      const key = photo.photo_type === 'PICKUP' ? 'pickup' : 'dropoff';
+      if (proofPhotos[key]) continue;
+      const { data: signed, error: signError } = await supabase.storage
+        .from('order-photos').createSignedUrl(photo.storage_path, 60 * 60);
+      if (!signError && signed?.signedUrl) proofPhotos[key] = signed.signedUrl;
+    }
+  }
+
   return res.json({
     order: {
       trackingCode: o.tracking_code,
@@ -159,7 +179,8 @@ async function handleStatus(req, res, src) {
       pickup: { place: o.pickup_place, lat: o.pickup_lat, lng: o.pickup_lng },
       dropoff: { place: o.destination, lat: o.dropoff_lat, lng: o.dropoff_lng }
     },
-    driver
+    driver,
+    proofPhotos
   });
 }
 
