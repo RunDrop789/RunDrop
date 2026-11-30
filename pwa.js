@@ -18,6 +18,10 @@
   function isIos() { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream; }
   function renderControl() {
     if (!activeToken || !activeAudience) return;
+    if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) {
+      document.getElementById('rundropPwaPrompt')?.remove();
+      return;
+    }
     let box = document.getElementById('rundropPwaPrompt');
     if (!box) {
       box = document.createElement('aside'); box.id = 'rundropPwaPrompt';
@@ -32,10 +36,6 @@
     close.onclick = () => box.remove();
     if (deferredInstallPrompt && !isStandalone()) action.textContent = 'ติดตั้งแอป';
     if (isIos() && !isStandalone()) hint.textContent = 'iPhone: เปิดหน้านี้ใน Safari แล้วกด แชร์ → เพิ่มไปยังหน้าจอโฮม จากนั้นเปิดแอปและกดเปิดแจ้งเตือน';
-    if (!('Notification' in window) || !('PushManager' in window)) {
-      action.disabled = true; action.textContent = 'อุปกรณ์ไม่รองรับ';
-      hint.textContent = 'อุปกรณ์หรือเบราว์เซอร์นี้ยังไม่รองรับการแจ้งเตือนเว็บ'; return;
-    }
     if (Notification.permission === 'granted' && localStorage.getItem(enabledKey) === '1') { action.textContent = 'ปิดแจ้งเตือน'; action.style.background = '#475569'; }
     action.onclick = async () => {
       try {
