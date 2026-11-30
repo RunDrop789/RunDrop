@@ -46,6 +46,7 @@
 <script>
 (() => {
   const ADMIN_LIFF_ID = '2012603605-3gKVumYv';
+  const AUTH_RETRY_KEY = 'rundrop-admin-line-login-retry';
   let idToken = '';
   const $ = id => document.getElementById(id);
   function note(text, error = false) { const el = $('notice'); el.textContent = text; el.className = `rounded-xl border p-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-800'}`; }
@@ -68,6 +69,13 @@
       const currentAccessToken = liff.getAccessToken();
       const response = await fetch(`/api/admin?action=${action}`, { method, headers: { 'Content-Type': 'application/json', 'x-line-id-token': currentIdToken || '', 'x-line-access-token': currentAccessToken || '' }, ...(data ? { body: JSON.stringify(data) } : {}) });
       const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && action === 'session' && sessionStorage.getItem(AUTH_RETRY_KEY) !== '1') {
+        sessionStorage.setItem(AUTH_RETRY_KEY, '1');
+        liff.logout();
+        if (liff.isInClient()) location.replace(`https://liff.line.me/${ADMIN_LIFF_ID}`);
+        else liff.login({ redirectUri: `${location.origin}/admin.html` });
+        return new Promise(() => {});
+      }
       if (response.status === 401) body.error = 'LINE ยืนยัน session ไม่ได้ กรุณาปิดหน้า Admin เดิม แล้วเปิด LIFF ใหม่ด้วยบัญชี LINE ผู้ดูแล';
       if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ');
       return body;
@@ -78,6 +86,7 @@
   function show(panel) { for (const id of ['requestPanel', 'pendingPanel', 'dashboard']) $(id).classList.toggle('hidden', id !== panel); $('refresh').classList.toggle('hidden', panel !== 'dashboard'); }
   async function loadSession() {
     const state = await api('session');
+    sessionStorage.removeItem(AUTH_RETRY_KEY);
     if (state.status === 'APPROVED') { $('welcome').textContent = `สวัสดี ${state.name}`; show('dashboard'); await loadDashboard(); }
     else if (state.status === 'PENDING') { $('welcome').textContent = 'คำขออยู่ระหว่างอนุมัติ'; show('pendingPanel'); }
     else if (state.status === 'REJECTED') { $('welcome').textContent = 'คำขอถูกปฏิเสธ'; show('requestPanel'); note('คำขอก่อนหน้าถูกปฏิเสธ สามารถส่งคำขอใหม่ได้', true); }
