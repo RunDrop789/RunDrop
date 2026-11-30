@@ -167,40 +167,43 @@
   </main>
 
   <!-- Modal แผนที่ -->
-  <div id="mapModal" class="fixed inset-0 bg-black bg-opacity-50 items-center justify-center p-4 hidden z-50">
-    <div class="bg-white rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl">
-      <div class="flex justify-between items-center border-b pb-2">
-        <h3 class="font-bold text-green-900 text-sm">🗺️ เลือกตำแหน่งจากแผนที่</h3>
-        <button type="button" onclick="closeMapModal()" class="text-gray-400 hover:text-gray-600 font-bold text-lg">&times;</button>
+  <div id="mapModal" class="fixed inset-0 hidden z-[10000] bg-white" role="dialog" aria-modal="true" aria-labelledby="mapModalTitle">
+    <div class="relative h-full w-full">
+      <div id="pickerMap" class="absolute inset-0"></div>
+
+      <div class="absolute left-3 right-14 top-3 z-[1100] pt-[env(safe-area-inset-top)]">
+        <div class="flex items-center justify-between rounded-xl bg-white/95 px-3 py-2 shadow-lg backdrop-blur">
+          <h3 id="mapModalTitle" class="font-bold text-green-900 text-sm">🗺️ เลือกตำแหน่งจากแผนที่</h3>
+          <button type="button" onclick="closeMapModal()" aria-label="ปิดแผนที่"
+            class="ml-2 h-8 w-8 shrink-0 rounded-full bg-gray-100 text-gray-600 font-bold text-xl">&times;</button>
+        </div>
+        <div class="relative mt-2">
+          <input type="text" id="mapSearchInput" placeholder="ค้นหาสถานที่ เช่น Future Park"
+            class="w-full rounded-xl border border-gray-200 bg-white/95 p-3 text-sm shadow-lg backdrop-blur focus:outline-none focus:ring-2 focus:ring-green-600">
+          <div id="mapSearchResults"
+            class="hidden absolute z-[1100] mt-1 w-full max-h-48 overflow-auto rounded-xl border border-gray-200 bg-white shadow-xl"></div>
+        </div>
       </div>
 
-      <p class="text-xs text-gray-600">ค้นหาสถานที่ หรือแตะบนแผนที่เพื่อปักหมุด ลากหมุดเพื่อปรับตำแหน่งได้</p>
-
-      <div class="relative">
-        <input type="text" id="mapSearchInput" placeholder="ค้นหาสถานที่ เช่น Future Park"
-          class="w-full border border-gray-300 rounded-lg p-2 text-xs focus:outline-none focus:border-green-600">
-        <div id="mapSearchResults"
-          class="hidden absolute z-[1000] bg-white border border-gray-300 rounded-lg shadow-lg mt-1 w-full max-h-48 overflow-auto"></div>
-      </div>
-
-      <button type="button" onclick="useCurrentLocation()"
-        class="w-full bg-yellow-400 hover:bg-yellow-500 text-green-900 font-bold py-2 rounded-lg text-xs shadow transition">
-        📍 ไปที่ตำแหน่ง GPS ของฉัน
-      </button>
-
-      <div id="pickerMap" class="h-64 w-full rounded-xl border border-gray-300"></div>
-
-      <p id="mapPreviewText" class="text-xs font-bold text-gray-700 break-all text-center">ยังไม่ได้เลือกพิกัด</p>
-
-      <div class="flex space-x-2 pt-1">
-        <button type="button" onclick="closeMapModal()"
-          class="w-1/2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 rounded-lg text-xs transition">
-          ยกเลิก
-        </button>
-        <button type="button" onclick="confirmLocation()"
-          class="w-1/2 bg-green-600 hover:bg-green-700 text-white font-bold py-2 rounded-lg text-xs transition">
-          ยืนยันตำแหน่งนี้
-        </button>
+      <div class="absolute bottom-0 left-0 right-0 z-[1100] p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+        <div class="mx-auto max-w-lg rounded-2xl bg-white/95 p-3 shadow-xl backdrop-blur">
+          <p class="mb-2 text-center text-[11px] text-gray-600">แตะบนแผนที่เพื่อปักหมุด ลากหมุดเพื่อปรับตำแหน่งได้</p>
+          <button type="button" onclick="useCurrentLocation()"
+            class="mb-2 w-full rounded-xl bg-yellow-400 py-3 text-sm font-bold text-green-900 shadow transition hover:bg-yellow-500">
+            📍 ไปที่ตำแหน่ง GPS ของฉัน
+          </button>
+          <p id="mapPreviewText" class="mb-2 break-all text-center text-xs font-bold text-gray-700">ยังไม่ได้เลือกพิกัด</p>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeMapModal()"
+              class="w-1/2 rounded-xl bg-gray-100 py-3 text-sm font-bold text-gray-800 transition hover:bg-gray-200">
+              ยกเลิก
+            </button>
+            <button type="button" onclick="confirmLocation()"
+              class="w-1/2 rounded-xl bg-green-700 py-3 text-sm font-bold text-white transition hover:bg-green-800">
+              ยืนยันตำแหน่งนี้
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -447,18 +450,19 @@
 
       const modal = document.getElementById('mapModal');
       modal.classList.remove('hidden');
-      modal.classList.add('flex');
+      document.body.classList.add('overflow-hidden');
 
       setTimeout(() => {
         if (!pickerMap) {
           pickerMap = L.map('pickerMap', {
             zoomControl: false,
-            scrollWheelZoom: false,
-            doubleClickZoom: false,
-            boxZoom: false,
-            touchZoom: false,
-            keyboard: false
+            scrollWheelZoom: true,
+            doubleClickZoom: true,
+            boxZoom: true,
+            touchZoom: true,
+            keyboard: true
           }).setView(DEFAULT_CENTER, 13);
+          L.control.zoom({ position: 'topright' }).addTo(pickerMap);
           L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; OpenStreetMap contributors'
@@ -473,7 +477,7 @@
     function closeMapModal() {
       const modal = document.getElementById('mapModal');
       modal.classList.add('hidden');
-      modal.classList.remove('flex');
+      document.body.classList.remove('overflow-hidden');
     }
 
     function setPickedPoint(lat, lng) {
@@ -505,7 +509,7 @@
         (pos) => {
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
-          if (pickerMap) pickerMap.panTo([lat, lng]);
+          if (pickerMap) pickerMap.setView([lat, lng], Math.max(pickerMap.getZoom(), 16));
           setPickedPoint(lat, lng);
         },
         (err) => {
@@ -581,7 +585,7 @@
     function goToPlace(place) {
       const lat = parseFloat(place.lat);
       const lng = parseFloat(place.lon);
-      if (pickerMap) pickerMap.panTo([lat, lng]);
+      if (pickerMap) pickerMap.setView([lat, lng], Math.max(pickerMap.getZoom(), 16));
       setPickedPoint(lat, lng);
       document.getElementById('mapSearchResults').classList.add('hidden');
       document.getElementById('mapSearchInput').value = place.display_name;
