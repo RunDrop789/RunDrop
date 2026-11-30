@@ -9,6 +9,10 @@
     {
       "path": "/api/settlement-cron",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/admin-trash-cron",
+      "schedule": "0 18 * * *"
     }
   ]
 }

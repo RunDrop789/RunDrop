@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RunDrop Admin</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <script src="config.js"></script>
+  <script src="location-name.js"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-800">
+  <header class="bg-green-900 text-white"><div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-4"><div><h1 class="text-xl font-black">RunDrop Admin</h1><p id="welcome" class="text-sm text-green-100">กำลังเชื่อมต่อ LINE…</p></div><button id="refresh" class="hidden rounded-xl bg-white/15 px-4 py-2 text-sm">รีเฟรช</button></div></header>
+  <main class="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
+    <div id="notice" class="hidden rounded-xl border p-3 text-sm"></div>
+    <section id="requestPanel" class="mx-auto hidden max-w-lg rounded-2xl bg-white p-5 shadow-sm">
+      <h2 class="text-lg font-bold">ขอสิทธิ์เข้าใช้ Admin</h2><p class="mt-1 text-sm text-slate-500">กรอกข้อมูลและถ่ายรูปหน้า ระบบจะส่งให้ผู้ดูแลหลักกด Accept ใน LINE ก่อนเข้าใช้งาน</p>
+      <form id="accessForm" class="mt-4 space-y-3">
+        <label class="block text-sm font-medium">ชื่อ-นามสกุล<input id="adminName" required maxlength="100" class="mt-1 w-full rounded-xl border p-3"></label>
+        <label class="block text-sm font-medium">เบอร์โทรศัพท์<input id="adminPhone" required inputmode="tel" pattern="0[0-9]{8,9}" class="mt-1 w-full rounded-xl border p-3"></label>
+        <label class="block text-sm font-medium">ถ่ายรูปใบหน้า<input id="adminFace" type="file" accept="image/*" capture="user" required class="mt-1 block w-full rounded-xl border p-3"></label>
+        <button class="w-full rounded-xl bg-green-800 p-3 font-bold text-white">ส่งคำขอเข้าใช้</button>
+      </form>
+    </section>
+    <section id="pendingPanel" class="hidden rounded-2xl bg-white p-6 text-center"><div class="text-3xl">⏳</div><h2 class="mt-2 text-lg font-bold">รอผู้ดูแลหลักอนุมัติใน LINE</h2><p class="mt-1 text-sm text-slate-500">อนุมัติแล้วกดปุ่มตรวจสอบอีกครั้ง</p><button id="checkAccess" class="mt-4 rounded-xl bg-green-800 px-5 py-3 font-bold text-white">ตรวจสอบสถานะ</button></section>
+    <div id="dashboard" class="hidden space-y-5">
+      <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <article class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">ยอดค่าส่งวันนี้</p><strong id="dayRevenue" class="mt-1 block text-xl"></strong><p id="dayFees" class="text-xs text-green-700"></p><p id="dayOrders" class="text-xs text-slate-500"></p></article>
+        <article class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">ยอดค่าส่งเดือนนี้</p><strong id="monthRevenue" class="mt-1 block text-xl"></strong><p id="monthFees" class="text-xs text-green-700"></p><p id="monthOrders" class="text-xs text-slate-500"></p></article>
+        <article class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">ยอดค่าส่งปีนี้</p><strong id="yearRevenue" class="mt-1 block text-xl"></strong><p id="yearFees" class="text-xs text-green-700"></p><p id="yearOrders" class="text-xs text-slate-500"></p></article>
+        <article class="rounded-2xl bg-white p-4 shadow-sm"><p class="text-xs text-slate-500">คนขับออนไลน์</p><strong id="onlineCount" class="mt-1 block text-xl"></strong><p id="driverCount" class="text-xs text-slate-500"></p></article>
+      </section>
+      <section class="rounded-2xl bg-white p-4 shadow-sm"><h2 class="mb-3 text-lg font-bold">ใบสมัครรอตรวจสอบ</h2><div id="pendingDrivers" class="space-y-3"></div></section>
+      <section class="rounded-2xl bg-white p-4 shadow-sm"><h2 class="mb-3 text-lg font-bold">ค้างชำระค่าธรรมเนียม / เงินประกัน</h2><div class="overflow-x-auto"><table class="w-full min-w-[600px] text-left text-sm"><thead><tr class="border-b text-slate-500"><th class="p-2">คนขับ</th><th class="p-2">ค่าธรรมเนียมค้าง</th><th class="p-2">เงินประกัน</th><th class="p-2">หลักฐานรอตรวจ</th></tr></thead><tbody id="unpaidRows"></tbody></table></div></section>
+      <section class="rounded-2xl bg-white p-4 shadow-sm"><h2 class="mb-3 text-lg font-bold">คนขับและพื้นที่ออนไลน์</h2><div class="overflow-x-auto"><table class="w-full min-w-[700px] text-left text-sm"><thead><tr class="border-b text-slate-500"><th class="p-2">ชื่อ / โทร</th><th class="p-2">สถานะ</th><th class="p-2">ประเภทรถ</th><th class="p-2">พื้นที่โดยประมาณ (พิกัด)</th><th class="p-2">จัดการ</th></tr></thead><tbody id="driverRows"></tbody></table></div></section>
+      <section class="rounded-2xl bg-white p-4 shadow-sm"><h2 class="mb-1 text-lg font-bold">ถังรายการลบ</h2><p class="mb-3 text-xs text-slate-500">กู้คืนได้ภายใน 30 วัน รายการหมดอายุจะถูกลบข้อมูลส่วนบุคคลและรูปเอกสาร ส่วนประวัติธุรกรรมคงอยู่เพื่อสรุปยอด</p><div id="trashRows" class="space-y-2"></div></section>
+    </div>
+  </main>
+<script>
+(() => {
+  let idToken = '';
+  const $ = id => document.getElementById(id);
+  function note(text, error = false) { const el = $('notice'); el.textContent = text; el.className = `rounded-xl border p-3 text-sm ${error ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-800'}`; }
+  function baht(satang) { return (Number(satang || 0) / 100).toLocaleString('th-TH', { minimumFractionDigits: 2 }) + ' บาท'; }
+  function safe(value) { const el = document.createElement('span'); el.textContent = value ?? '-'; return el.innerHTML; }
+  async function api(action, method = 'GET', data) {
+    const response = await fetch(`/api/admin?action=${action}`, { method, headers: { 'Content-Type': 'application/json', 'x-line-id-token': idToken }, ...(data ? { body: JSON.stringify(data) } : {}) });
+    const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ'); return body;
+  }
+  function show(panel) { for (const id of ['requestPanel', 'pendingPanel', 'dashboard']) $(id).classList.toggle('hidden', id !== panel); $('refresh').classList.toggle('hidden', panel !== 'dashboard'); }
+  async function loadSession() {
+    const state = await api('session');
+    if (state.status === 'APPROVED') { $('welcome').textContent = `สวัสดี ${state.name}`; show('dashboard'); await loadDashboard(); }
+    else if (state.status === 'PENDING') { $('welcome').textContent = 'คำขออยู่ระหว่างอนุมัติ'; show('pendingPanel'); }
+    else if (state.status === 'REJECTED') { $('welcome').textContent = 'คำขอถูกปฏิเสธ'; show('requestPanel'); note('คำขอก่อนหน้าถูกปฏิเสธ สามารถส่งคำขอใหม่ได้', true); }
+    else { $('welcome').textContent = 'กรุณาขอสิทธิ์เข้าใช้งาน'; show('requestPanel'); }
+  }
+  function link(url, label) { return url ? `<a class="mr-2 inline-block text-green-700 underline" target="_blank" rel="noopener" href="${safe(url)}">${safe(label)}</a>` : ''; }
+  async function loadDashboard() {
+    const data = await api('dashboard');
+    for (const p of ['day', 'month', 'year']) { $(`${p}Revenue`).textContent = baht(data.periods[p].revenueSatang); $(`${p}Fees`).textContent = `ค่าธรรมเนียม RunDrop ${baht(data.periods[p].feesSatang)}`; $(`${p}Orders`).textContent = `${data.periods[p].orders} งานส่งสำเร็จ`; }
+    $('onlineCount').textContent = `${data.onlineCount} คน`; $('driverCount').textContent = `คนขับทั้งหมด ${data.drivers.length} คน`;
+    $('pendingDrivers').innerHTML = data.pendingDrivers.length ? data.pendingDrivers.map(d => `<article class="rounded-xl border p-3"><div class="flex flex-wrap items-start justify-between gap-2"><div><strong>${safe(d.name)}</strong><div class="text-xs text-slate-500">${safe(d.phone)} · ${safe(d.vehicle_type)} · ${safe(d.plate_number)}</div></div><span class="rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-800">รอตรวจ</span></div><div class="mt-2">${d.docs.map(doc => link(doc.url, ({id_card:'บัตรประชาชน',driver_license:'ใบขับขี่',criminal_record:'ประวัติ',selfie:'รูปคนขับ'})[doc.doc_type] || doc.doc_type)).join('')}</div></article>`).join('') : '<p class="text-sm text-slate-500">ไม่มีใบสมัครค้างตรวจ</p>';
+    $('unpaidRows').innerHTML = data.unpaid.length ? data.unpaid.map(d => { const p = data.pendingPayments.filter(x => String(x.driver_id) === String(d.id)); return `<tr class="border-b"><td class="p-2">${safe(d.name)}<div class="text-xs text-slate-500">${safe(d.phone)}</div></td><td class="p-2">${baht(d.feeSatang)}</td><td class="p-2">${safe(d.depositStatus)}</td><td class="p-2">${p.map(x => link(x.proof_url, `${x.kind} · ${baht(x.amount_satang)}`)).join('') || '-'}</td></tr>`; }).join('') : '<tr><td class="p-2 text-slate-500" colspan="4">ไม่มีรายการค้างชำระ</td></tr>';
+    $('driverRows').innerHTML = data.drivers.map(d => `<tr class="border-b"><td class="p-2">${safe(d.name)}<div class="text-xs text-slate-500">${safe(d.phone)}</div></td><td class="p-2">${d.is_online ? '🟢 Online' : safe(d.status)}</td><td class="p-2">${safe(d.vehicle_type)}</td><td class="p-2"><span id="zone-${safe(d.id)}">${safe(d.zone)}</span></td><td class="p-2"><button data-delete="${safe(d.id)}" class="rounded-lg bg-red-50 px-3 py-1 text-red-700">ย้ายลงถัง</button></td></tr>`).join('');
+    data.drivers.filter(d => d.is_online && d.last_lat != null && d.last_lng != null).forEach(async d => {
+      try { const place = await window.RunDropLocation.reverseGeocode(d.last_lat, d.last_lng); const cell = $(`zone-${d.id}`); if (cell) cell.textContent = place; }
+      catch { /* coordinates remain visible when reverse lookup is unavailable */ }
+    });
+    $('trashRows').innerHTML = data.trash.length ? data.trash.map(d => { const expiry = new Date(new Date(d.deleted_at).getTime() + 30 * 86400000); const days = Math.max(0, Math.ceil((expiry - Date.now()) / 86400000)); return `<div class="flex items-center justify-between gap-3 rounded-xl border p-3 text-sm"><span>${safe(d.name)} · ${safe(d.phone)} <small class="text-slate-500">เหลือ ${days} วัน</small></span><button data-restore="${safe(d.id)}" class="rounded-lg bg-green-50 px-3 py-1 text-green-800">กู้คืน</button></div>`; }).join('') : '<p class="text-sm text-slate-500">ถังรายการลบว่าง</p>';
+    document.querySelectorAll('[data-delete]').forEach(button => button.onclick = async () => { if (!confirm('ย้ายคนขับลงถังรายการลบ? ระบบจะปิดสถานะออนไลน์ทันที')) return; try { await api('delete-driver', 'POST', { driverId: button.dataset.delete }); await loadDashboard(); } catch (e) { note(e.message, true); } });
+    document.querySelectorAll('[data-restore]').forEach(button => button.onclick = async () => { try { await api('restore-driver', 'POST', { driverId: button.dataset.restore }); await loadDashboard(); } catch (e) { note(e.message, true); } });
+  }
+  async function imageData(file) { if (file.size > 3 * 1024 * 1024) throw new Error('รูปต้องมีขนาดไม่เกิน 3 MB'); return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.onerror = reject; r.readAsDataURL(file); }); }
+  $('accessForm').onsubmit = async event => { event.preventDefault(); try { const file = $('adminFace').files[0]; const data = await imageData(file); await api('request-access', 'POST', { name: $('adminName').value, phone: $('adminPhone').value, mimeType: file.type, data }); note('ส่งคำขอแล้ว กรุณารอผู้ดูแลหลักกด Accept ใน LINE'); await loadSession(); } catch (e) { note(e.message, true); } };
+  $('checkAccess').onclick = () => loadSession().catch(e => note(e.message, true));
+  $('refresh').onclick = () => loadDashboard().catch(e => note(e.message, true));
+  async function init() { try { await liff.init({ liffId: window.LIFF_ID_MAIN }); if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; } idToken = liff.getIDToken(); if (!idToken) throw new Error('ไม่พบ LINE ID Token กรุณาเปิดผ่าน LINE'); await loadSession(); } catch (e) { $('welcome').textContent = e.message; note(e.message, true); } }
+  document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body></html>

@@ -359,6 +359,38 @@ async function handlePostback(event, adminUserId) {
   if (action === 'reject') return handleRejectionStart(event, adminUserId, driverId);
 }
 
+async function handleAdminAccessPostback(event, adminUserId) {
+  const params = new URLSearchParams(event.postback?.data || '');
+  const action = params.get('action');
+  if (!['admin_access_approve', 'admin_access_reject'].includes(action)) return false;
+  const lineUserId = params.get('lineUserId');
+  if (!lineUserId || lineUserId.length > 100) {
+    await reply(event.replyToken, 'ข้อมูลคำขอเข้าใช้ Admin ไม่ถูกต้อง');
+    return true;
+  }
+  const { data: request, error } = await supabase.from('admin_access_requests')
+    .select('line_user_id,name,phone,status').eq('line_user_id', lineUserId).maybeSingle();
+  if (error) throw new Error(`Could not load admin access request (${error.code || 'database error'})`);
+  if (!request || request.status !== 'PENDING') {
+    await reply(event.replyToken, 'คำขอนี้ถูกจัดการไปแล้ว หรือไม่พบคำขอ');
+    return true;
+  }
+  if (action === 'admin_access_approve') {
+    const { error: grantError } = await supabase.from('admin_users').upsert({
+      line_user_id: request.line_user_id, name: request.name, phone: request.phone, approved_by: adminUserId
+    }, { onConflict: 'line_user_id' });
+    if (grantError) throw new Error(`Could not grant admin access (${grantError.code || 'database error'})`);
+  }
+  const { error: updateError } = await supabase.from('admin_access_requests')
+    .update({ status: action === 'admin_access_approve' ? 'APPROVED' : 'REJECTED', reviewed_at: new Date().toISOString() })
+    .eq('line_user_id', lineUserId).eq('status', 'PENDING');
+  if (updateError) throw new Error(`Could not update admin access request (${updateError.code || 'database error'})`);
+  await reply(event.replyToken, action === 'admin_access_approve'
+    ? `อนุมัติให้ ${request.name} เข้าใช้หน้า Admin แล้ว`
+    : `ปฏิเสธคำขอเข้าใช้ Admin ของ ${request.name} แล้ว`);
+  return true;
+}
+
 async function handlePaymentDecision(event, adminUserId, submissionId, approved) {
   const { data: pendingSubmission, error: pendingSubmissionError } = await supabase
     .from('driver_payment_submissions')
@@ -635,6 +667,7 @@ export default async function handler(req, res) {
         continue;
       }
       if (event.type === 'postback' && await handleDriverAcceptPostback(event)) continue;
+      if (adminUserId && event.source?.userId === adminUserId && event.type === 'postback' && await handleAdminAccessPostback(event, adminUserId)) continue;
       if (!adminUserId || event.source?.userId !== adminUserId) continue;
       if (event.type === 'postback') {
         await handlePostback(event, adminUserId);
