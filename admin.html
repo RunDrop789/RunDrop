@@ -52,7 +52,14 @@
   function safe(value) { const el = document.createElement('span'); el.textContent = value ?? '-'; return el.innerHTML; }
   async function api(action, method = 'GET', data) {
     const response = await fetch(`/api/admin?action=${action}`, { method, headers: { 'Content-Type': 'application/json', 'x-line-id-token': idToken }, ...(data ? { body: JSON.stringify(data) } : {}) });
-    const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ'); return body;
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401 && sessionStorage.getItem('rundrop-admin-auth-retry') !== '1') {
+      sessionStorage.setItem('rundrop-admin-auth-retry', '1');
+      location.reload();
+      return new Promise(() => {});
+    }
+    if (!response.ok) throw new Error(body.error || 'เชื่อมต่อระบบไม่สำเร็จ');
+    return body;
   }
   function show(panel) { for (const id of ['requestPanel', 'pendingPanel', 'dashboard']) $(id).classList.toggle('hidden', id !== panel); $('refresh').classList.toggle('hidden', panel !== 'dashboard'); }
   async function loadSession() {
@@ -61,6 +68,7 @@
     else if (state.status === 'PENDING') { $('welcome').textContent = 'คำขออยู่ระหว่างอนุมัติ'; show('pendingPanel'); }
     else if (state.status === 'REJECTED') { $('welcome').textContent = 'คำขอถูกปฏิเสธ'; show('requestPanel'); note('คำขอก่อนหน้าถูกปฏิเสธ สามารถส่งคำขอใหม่ได้', true); }
     else { $('welcome').textContent = 'กรุณาขอสิทธิ์เข้าใช้งาน'; show('requestPanel'); }
+    sessionStorage.removeItem('rundrop-admin-auth-retry');
   }
   function link(url, label) { return url ? `<a class="mr-2 inline-block text-green-700 underline" target="_blank" rel="noopener" href="${safe(url)}">${safe(label)}</a>` : ''; }
   async function loadDashboard() {
