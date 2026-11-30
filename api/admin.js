@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { supabase } from '../lib/supabase.js';
-import { verifyLineToken } from '../lib/lineVerify.js';
+import { getAdminLineUserId } from '../lib/adminLineAuth.js';
 import { getAdminFromRequest } from '../lib/adminAuth.js';
 
 const FACE_BUCKET = 'admin-face-requests';
@@ -9,7 +9,7 @@ const MIME_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'
 export const config = { api: { bodyParser: { sizeLimit: '5mb' } } };
 
 async function requestAccess(req, res) {
-  const lineUserId = await verifyLineToken(req.headers['x-line-id-token']);
+  const lineUserId = await getAdminLineUserId(req);
   if (!lineUserId) return res.status(401).json({ error: 'ไม่พบ LINE login กรุณาเปิดผ่าน LIFF' });
   const name = String(req.body?.name || '').trim().slice(0, 100);
   const phone = String(req.body?.phone || '').replace(/\s/g, '');
@@ -63,7 +63,7 @@ async function requestAccess(req, res) {
 }
 
 async function session(req, res) {
-  const lineUserId = await verifyLineToken(req.headers['x-line-id-token']);
+  const lineUserId = await getAdminLineUserId(req);
   if (!lineUserId) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบด้วย LINE ใหม่อีกครั้ง' });
   if (process.env.DRIVER_ADMIN_LINE_USER_ID && lineUserId === process.env.DRIVER_ADMIN_LINE_USER_ID) {
     return res.json({ status: 'APPROVED', name: 'Admin หลัก' });
