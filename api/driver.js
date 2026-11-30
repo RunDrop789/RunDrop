@@ -13,6 +13,7 @@ import photoHandler from '../lib/driver/photo.js';
 import cancelHandler from '../lib/driver/cancel.js';
 import paymentsHandler from '../lib/driver/payments.js';
 import profileHandler from '../lib/driver/profile.js';
+import jobStatusHandler from '../lib/driver/job-status.js';
 
 export const config = {
   api: { bodyParser: { sizeLimit: '5mb' } }
@@ -33,7 +34,8 @@ const ACTIONS = {
   photo: photoHandler,
   cancel: cancelHandler,
   payments: paymentsHandler,
-  profile: profileHandler
+  profile: profileHandler,
+  'job-status': jobStatusHandler
 };
 
 export default async function handler(req, res) {

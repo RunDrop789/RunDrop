@@ -78,6 +78,10 @@
         </div>
         <p id="profileReviewNotice" class="hidden rounded-lg p-3 text-xs"></p>
         <form id="driverProfileForm" class="space-y-3">
+          <div class="flex items-center gap-3 rounded-lg bg-gray-50 p-3">
+            <img id="profilePhoto" class="h-16 w-16 rounded-full bg-gray-200 object-cover" alt="รูปคนขับ">
+            <div class="text-xs"><p class="font-bold text-green-900">ประเภทรถ</p><p id="profileVehicleType">-</p><p id="profilePlateNumber" class="mt-1 font-bold">ทะเบียน -</p></div>
+          </div>
           <label class="block text-xs font-bold">ชื่อ-นามสกุล
             <input id="profileName" required maxlength="100" class="mt-1 w-full rounded-lg border p-2 text-sm">
           </label>
@@ -655,12 +659,17 @@
       { type: 'id_card', label: 'บัตรประชาชน' },
       { type: 'driver_license', label: 'ใบขับขี่' },
       { type: 'criminal_record', label: 'ใบตรวจประวัติอาชญากรรม' },
-      { type: 'selfie', label: 'รูปถ่ายหน้า' }
+      { type: 'selfie', label: 'รูปถ่ายหน้า' },
+      { type: 'vehicle_photo', label: 'รูปรถด้านท้ายเห็นทะเบียน' }
     ];
     async function loadDriverProfile() {
       const state = await api('/api/driver?action=profile');
       $('profileName').value = state.profile.name || '';
       $('profilePhone').value = state.profile.phone || '';
+      $('profileVehicleType').textContent = state.profile.vehicleType || '-';
+      $('profilePlateNumber').textContent = `ทะเบียน ${state.profile.plateNumber || '-'}`;
+      const selfie = state.docs.find(entry => entry.type === 'selfie');
+      $('profilePhoto').src = selfie?.url || '/logo.jpg';
       $('profileDocuments').innerHTML = PROFILE_DOCS.map(doc => {
         const item = state.docs.find(entry => entry.type === doc.type);
         return `<div class="flex items-center gap-2 rounded-lg border p-2">
@@ -1508,14 +1517,21 @@
         if (linkedOrderId) {
           const orderId = linkedOrderId;
           linkedOrderId = null;
-          if (window.confirm('ยืนยันรับงานนี้หรือไม่?')) {
-            say('กำลังรับงาน...');
-            try {
+          try {
+            const state = await api(`/api/driver?action=job-status&orderId=${encodeURIComponent(orderId)}`);
+            if (!state.available) {
+              window.alert(state.message || 'มีคนรับงานนี้แล้ว');
+            } else if (window.confirm('ยืนยันรับงานนี้หรือไม่?')) {
+              say('กำลังรับงาน...');
               const result = await api('/api/driver?action=accept', {
                 method: 'POST', body: JSON.stringify({ orderId: Number(orderId) })
               });
               say(`รับงาน ${result.order?.tracking_code || ''} แล้ว`);
-            } catch (error) {
+            }
+          } catch (error) {
+            if (/งานนี้ถูกรับไปแล้ว/.test(error.message)) {
+              window.alert('มีคนรับงานนี้แล้ว');
+            } else {
               say(error.message);
             }
           }
