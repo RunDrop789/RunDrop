@@ -677,7 +677,7 @@
             <p class="text-xs font-bold">${doc.label}</p>
             <p class="text-[10px] text-gray-500">${item?.uploaded ? 'มีเอกสารแล้ว' : 'ยังไม่มีเอกสาร'}</p>
           </div>
-          ${item?.uploaded ? `<a href="${esc(item.url)}" target="_blank" rel="noopener" class="text-[11px] font-bold text-blue-700 underline">ดู</a>` : ''}
+          ${item?.uploaded && item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener" class="text-[11px] font-bold text-blue-700 underline">ดู</a>` : (item?.uploaded ? '<span class="text-[10px] text-gray-400">มีไฟล์แนบ</span>' : '')}
           <input id="profileDoc-${doc.type}" data-profile-doc="${doc.type}" type="file" accept="image/jpeg,image/png,image/webp" class="hidden">
           <label for="profileDoc-${doc.type}" class="cursor-pointer rounded-lg bg-gray-100 px-3 py-2 text-[11px] font-bold text-green-800">แก้ไข</label>
         </div>`;
@@ -685,7 +685,11 @@
 
       const notice = $('profileReviewNotice');
       $('driverProfileForm').dataset.pendingReview = String(Boolean(state.pendingReview));
-      if (state.pendingReview) {
+      $('profileSubmit').dataset.reviewReady = String(Boolean(state.reviewWorkflowReady));
+      if (!state.reviewWorkflowReady) {
+        notice.textContent = state.reviewSetupError || 'ระบบส่งคำขอตรวจสอบยังไม่พร้อม';
+        notice.className = 'rounded-lg bg-amber-50 p-3 text-xs text-amber-900';
+      } else if (state.pendingReview) {
         notice.textContent = 'ข้อมูลที่แก้ไขส่งให้แอดมินตรวจสอบทาง LINE แล้ว รอผลอนุมัติ';
         notice.className = 'rounded-lg bg-amber-50 p-3 text-xs text-amber-900';
       } else if (state.lastReview) {
@@ -698,6 +702,7 @@
       $('driverProfileForm').querySelectorAll('input, button').forEach(control => {
         control.disabled = Boolean(state.pendingReview);
       });
+      $('profileSubmit').disabled = Boolean(state.pendingReview) || !state.reviewWorkflowReady;
     }
     $('profileDocuments').addEventListener('change', e => {
       const input = e.target.closest('[data-profile-doc]');
@@ -725,7 +730,7 @@
       } catch (error) {
         say(error.message);
       } finally {
-        button.disabled = $('driverProfileForm').dataset.pendingReview === 'true';
+        button.disabled = $('driverProfileForm').dataset.pendingReview === 'true' || button.dataset.reviewReady === 'false';
       }
     });
 
